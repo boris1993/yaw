@@ -12,7 +12,9 @@ fail() { echo "E2E: $*" >&2; exit 1; }
 containers=$(docker ps -aq)
 volumes=$(docker volume ls -q)
 [[ -z "$containers" && -z "$volumes" ]] || fail "daemon must have no containers or volumes"
-if docker image inspect yaw-e2e:base >/dev/null 2>&1; then fail "test image already exists"; fi
+for tag in base candidate web; do
+  if docker image inspect "yaw-e2e:$tag" >/dev/null 2>&1; then fail "test image already exists"; fi
+done
 
 echo "commit=$(git rev-parse HEAD) engine=$(docker version --format '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}')"
 run_id="yaw-$$-$RANDOM"
@@ -35,6 +37,7 @@ cleanup_case() {
 }
 cleanup() {
   local status=$? id
+  set +e
   if (( status != 0 )); then
     for id in $(docker ps -aq --filter "label=$owner" --filter label=io.yaw.updater); do
       docker inspect -f '{{.Id}} {{.State.Status}} {{.State.ExitCode}}' "$id"
@@ -69,15 +72,20 @@ check_exit() {
   echo "$scenario $1 exit=$rc"
   [[ "$rc" == "$2" ]] || fail "unexpected exit, expected $2"
 }
+updated_web() {
+  docker logs "$1" 2>&1 | jq -Rse --arg target "$web" '
+    [split("\n")[] | fromjson? | select(.msg == "update complete" and .container_id == $target)] | length == 1' >/dev/null
+}
 one_shot() {
-  local id
-  id=$(docker run -d "${common[@]}" yaw-e2e:base --label-enable --run-once --observation-window=1s)
+  local id name="yaw-once-$RANDOM"
+  id=$(docker run -d "${common[@]}" --name "$name" -e "YAW_CONTAINER=$name" yaw-e2e:base --label-enable --run-once --observation-window=1s)
   check_exit "$id" "$1"
   if [[ "$1" == 1 ]]; then
     logged "$id" "another scan owns" || fail "single scan did not report contention"
     if logged "$id" "scan started"; then fail "second scanner entered"; fi
   else
     logged "$id" '"msg":"scan finished","failed":0' || fail "single scan failed"
+    updated_web "$id" || fail "recovery scan did not update the original service exactly once"
   fi
 }
 
@@ -116,7 +124,7 @@ for scenario in crash success timeout exit-after-grant; do
   publish_local yaw-e2e:base "$updater"
   policy=unless-stopped
   if [[ "$scenario" == exit-after-grant || "$scenario" == crash ]]; then policy=no; fi
-  old=$(docker create "${common[@]}" --name yaw --restart "$policy" --label "$enable" \
+  old=$(docker create "${common[@]}" --name yaw -e YAW_CONTAINER=yaw --restart "$policy" --label "$enable" \
     "$updater" --label-enable --observation-window=1s)
   # The old container keeps its image ID while both registry tags move.
   publish_local yaw-e2e:candidate "$updater"
@@ -138,13 +146,13 @@ for scenario in crash success timeout exit-after-grant; do
       [[ $(docker inspect -f '{{.Id}}' yaw) == "$old" ]] || fail "old updater lost its name"
       [[ $(docker inspect -f '{{.State.Running}} {{.HostConfig.RestartPolicy.Name}}' "$candidate") == "false no" ]] ||
         fail "failed candidate can restart"
-      logged "$old" '"msg":"update complete"' || fail "old updater did not finish business update" ;;
+      updated_web "$old" || fail "old updater did not finish business update" ;;
     success|exit-after-grant)
       docker exec "$candidate" sh -c 'printf %s "$1" >/tmp/candidate-id; echo "$2" >/tmp/mode; mv /tmp/mode /tmp/scenario' sh "$candidate" "$scenario"
       if [[ "$scenario" == success ]]; then
         await 50 logged "$candidate" '"msg":"scan finished","failed":0'
         logged "$candidate" "self-update handoff accepted" || fail "no handoff"
-        logged "$candidate" '"msg":"update complete"' || fail "new updater did not update web"
+        updated_web "$candidate" || fail "new updater did not update web"
         [[ $(docker inspect -f '{{.Id}} {{.HostConfig.RestartPolicy.Name}}' yaw) == "$candidate unless-stopped" ]] ||
           fail "wrong active updater or restart policy"
         if docker container inspect "$old" >/dev/null 2>&1; then fail "old updater remained"; fi
@@ -152,6 +160,7 @@ for scenario in crash success timeout exit-after-grant; do
         check_exit "$candidate" 42
         check_exit "$old" 0
         one_shot 1
+        [[ $(docker inspect -f '{{.Id}}' yaw-web) == "$web" ]] || fail "web changed before grant expired"
         # Inspect only the expiration instant, never print the grant or token.
         until_at=$(docker run --rm "${labels[@]}" -v "yaw-state:$state:ro" busybox:1.37 \
           sed -n 's/.*"Until":"\([^"]*\)".*/\1/p' "$state/handoff.json")
