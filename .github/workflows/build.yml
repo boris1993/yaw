@@ -52,7 +52,7 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: Run unit and API integration tests
-        run: go test -race ./...
+        run: go test -race -coverprofile=coverage.txt ./...
 
       - name: Run Docker integration tests
         env:
@@ -105,3 +105,8 @@ jobs:
           builder: ${{ steps.buildx.outputs.name }}
           cache-from: type=local,src=/tmp/.buildx-cache
           cache-to: type=local,dest=/tmp/.buildx-cache
+
+      - name: Upload coverage reports to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
