@@ -11,7 +11,8 @@
 | 编号 | 条件与动作 | 预期结果及禁止副作用 | 状态 | 验证层级与证据 |
 |---|---|---|---|---|
 | CLI-01 | 按示例构建并启动镜像 | socket 和本地状态卷可用，不需要 Compose 项目文件 | Verified | OrbStack，归档、[运行示例](README_zh.md) |
-| CLI-02 | 启动常驻进程，Engine 暂不可用后就绪 | 等待期间不扫描，就绪即开始首轮，不先等待轮询间隔 | Implemented | 模拟，TestUpdaterStartup、TestUpdaterStopsWaitingWhenDockerIsUnavailable 分别覆盖就绪与取消，缺连续恢复 |
+| CLI-02 | 启动常驻进程且 Engine 就绪 | 立即开始首轮，不先等待轮询间隔 | Verified | 模拟，TestUpdaterStartup |
+| CLI-10 | 启动时 Engine 暂不可用后恢复 | 等待期间不扫描，恢复后执行首轮 | Implemented | 模拟，TestUpdaterStopsWaitingWhenDockerIsUnavailable 覆盖取消，缺连续恢复 |
 | CLI-03 | 设置轮询间隔 | 默认 24 小时，最小 1 小时，拒绝非整数、非正数和溢出 | Verified | 单元，TestFlagsUseWholeHours |
 | CLI-04 | 单次执行正常扫描 | 只扫描一轮并正常退出，不进入调度 | Verified | 模拟，TestUpdaterStartup；OrbStack，归档 |
 | CLI-05 | 单次扫描发生业务失败 | 返回 1，不报告成功 | Verified | OrbStack，归档中 unhealthy 场景 |
@@ -57,27 +58,34 @@
 
 | 编号 | 条件与动作 | 预期结果及禁止副作用 | 状态 | 验证层级与证据 |
 |---|---|---|---|---|
-| LOCK-01 | 两个常驻进程同时争锁 | 只有一个进入业务扫描 | Implemented | TestScanDoesNotOverlapAnotherInstance 仅模拟已占用，待进程测试 |
-| LOCK-02 | 常驻持锁时启动单次任务 | 记录锁忙并返回 1，不发起业务扫描 | Implemented | 归档有模拟锁忙，待进程测试 |
-| LOCK-03 | 单次持锁时常驻扫描 | 跳过该轮，不退出，释放后后续轮可扫描 | Implemented | 待进程测试 |
-| LOCK-04 | 持锁进程正常退出 | 新进程取得锁，不永久阻塞 | Implemented | 待进程测试 |
-| LOCK-05 | 持锁进程被强制终止 | 后续进程可扫描，不依赖清理回调 | Implemented | 待进程测试 |
+| LOCK-01 | 两个常驻进程同时争锁 | 只有一个进入业务扫描 | Verified | 进程，TestScanProcessesShareLock 的 two persistent scanners |
+| LOCK-02 | 常驻持锁时启动单次任务 | 记录锁忙并返回 1，不发起业务扫描 | Verified | 进程，TestScanProcessesShareLock 的 one-shot refuses contention；[隔离实测][e2e] |
+| LOCK-03 | 单次持锁时常驻扫描 | 跳过该轮，不退出，释放后后续轮可扫描 | Verified | 进程，TestScanProcessesShareLock 的 persistent retries after one-shot |
+| LOCK-04 | 持锁进程正常退出 | 新进程取得锁，不永久阻塞 | Verified | 进程，TestScanProcessesShareLock 的正常释放和重新获取 |
+| LOCK-05 | 持锁进程被强制终止 | 后续进程可扫描，不依赖清理回调 | Verified | 进程，TestScanProcessesShareLock 的 kernel releases lock on crash |
 | HANDOFF-01 | 候选无法启动 | 旧实例先检查自身再继续业务，候选不接管 | Verified | 模拟，TestScanContinuesWhenSelfUpdateCannotStart |
-| HANDOFF-02 | 候选运行但始终不就绪 | 超时后停用候选，旧实例继续本轮，不授权 | Implemented | 待模拟完整超时和后续业务扫描 |
-| HANDOFF-03 | 授权后候选在接管前退出 | 授权到期后其他实例可扫描，过期候选不得接管 | Implemented | TestExpiredHandoffDoesNotBlockAnotherUpdater 仅覆盖已过期状态 |
+| HANDOFF-02 | 候选运行但始终不就绪 | 超时后停用候选，旧实例继续本轮，不授权 | Verified | 模拟，TestScanContinuesAfterCandidateReadinessTimeout；[隔离实测][e2e] 的 timeout |
+| HANDOFF-03 | 授权后候选在接管前退出 | 授权到期后其他实例可扫描，过期候选不得接管 | Verified | 模拟，TestExpiredHandoffDoesNotBlockAnotherUpdater；[隔离实测][e2e] 的 exit-after-grant |
 | HANDOFF-04 | 授权期间启动单次任务 | 不抢占、不清退旧实例，合法候选可接管 | Verified | 模拟，TestHandoffReservesTheNextScanForTheNewInstance |
-| HANDOFF-05 | 失败候选再次启动 | 没有有效授权不得开始业务扫描 | Implemented | TestCandidateStartupRequiresValidHandoff，待失败重启验证 |
+| HANDOFF-05 | 失败候选再次启动 | 没有有效授权不得开始业务扫描 | Verified | 模拟，TestCandidateStartupRequiresValidHandoff 的过期授权重启及无授权等待 |
 | HANDOFF-06 | 候选就绪且接管成功 | 就绪前旧版存活，接管后新版独占扫描，旧版退场 | Verified | 模拟，TestSelfUpdateTransfersScanOwnership；OrbStack，归档 |
 | HANDOFF-07 | 常驻自身被禁用、未入选或只监控 | 遵守筛选规则，不触发自更新 | Implemented | 缺各模式下自身操作断言 |
 | HANDOFF-08 | 单次模式遇到更新器 | 仅处理业务目标，不更新自己或其他更新器 | Implemented | FILTER-01 覆盖其他实例，缺自身入选场景 |
-| HANDOFF-09 | 成功和失败交接期间并发单次扫描 | 单次返回 1，不能成为第二执行者 | Implemented | 需隔离 Docker 实测 |
-| LOCK-06 | 容器共享真实命名卷，持锁进程退出 | 竞争者受阻，退出后可恢复，数据不变 | Implemented | 需隔离 Docker 实测 |
-| HANDOFF-10 | 真实候选迟到或授权后退出 | 旧版在授权前继续，授权后到期可恢复，不重复更新 | Implemented | 需隔离 Docker 实测 |
+| HANDOFF-09 | 成功和失败交接期间并发单次扫描 | 单次返回 1，不能成为第二执行者 | Verified | [隔离 Docker][e2e]，success、timeout、exit-after-grant 的锁忙退出码及扫描日志 |
+| LOCK-06 | 容器共享真实命名卷，持锁进程退出 | 竞争者受阻，退出后可恢复，数据不变 | Verified | [隔离 Docker][e2e]，crash 的退出码 1、137、0 及原端口、原卷和 HTTP 数据 |
+| HANDOFF-10 | 真实候选迟到或授权后退出 | 旧版在授权前继续，授权后到期可恢复，不重复更新 | Verified | [隔离 Docker][e2e]，timeout 和 exit-after-grant，验证实际更新者及原业务 ID |
 
 ## 工程交付
 
 | 编号 | 条件与动作 | 预期结果及禁止副作用 | 状态 | 验证层级与证据 |
 |---|---|---|---|---|
-| CLI-07 | 本地及发布流程检查分支覆盖 | 低于 80% 失败，保持原统计范围 | Verified | 归档，branchcov 正反例 |
+| CLI-07 | 本地及发布流程检查分支覆盖 | 低于 80% 失败，保持原统计范围 | Verified | [故障注入][negative]，移除故障后完整验证恢复通过；首版归档有原始正反例 |
 | CLI-08 | 验收真实镜像 | 记录环境、平台、命令、结果和缺口，不披露配置 | Verified | 首版归档，后续按[测试指南](docs/testing.md)执行 |
-| CLI-09 | 提交普通、文档及 Dependabot PR | yaw-verify 通过前不合并，PR 不发布 | Pending | 待 GitHub 实测并启用保护 |
+| CLI-09 | 普通 PR 提交代码 | 运行 yaw-verify，但不发布 | Verified | [GitHub PR 验证][check] |
+| CLI-11 | PR 只改文档 | 仍报告 yaw-verify，不发布 | Pending | 待工作流进入默认分支后实测 |
+| CLI-12 | Dependabot 提交 PR | 仅在相同提交验证通过后允许自动合并 | Blocked | 等待真实 Dependabot PR |
+| CLI-13 | 启用 master 必需检查 | 失败检查阻止合并，保留原有约束 | Blocked | 待 CLI-11、CLI-12 取得实际证据再启用 |
+
+[check]: https://github.com/boris1993/yaw/actions/runs/48773056797/job/149941853528
+[e2e]: https://github.com/boris1993/yaw/actions/runs/48775025857/job/149948585459
+[negative]: https://github.com/boris1993/yaw/actions/runs/48775025857/job/149948585987
