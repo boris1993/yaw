@@ -1,0 +1,107 @@
+name: Build and publish the image
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/**'
+      - '.github/workflows/build.yml'
+      - '!**/*.md'
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' || (!github.event.deleted && (github.ref_type == 'branch' || github.event.created)) }}
+    runs-on: ubuntu-latest
+    env:
+      DOCKER_REGISTRY: https://hub.docker.com/
+    steps:
+      - name: Validate release tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          number='(0|[1-9][0-9]*)'
+          semver="^$number\.$number\.$number$"
+
+          if [[ ! $RELEASE_TAG =~ $semver ]]; then
+            printf 'Expected a release tag in x.x.x format, got: %s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+
+          if (( ${#RELEASE_TAG} > 128 )); then
+            printf 'Release tag exceeds the Docker tag limit of 128 characters.\n' >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Run unit and API integration tests
+        run: go test -race ./...
+
+      - name: Run Docker integration tests
+        env:
+          YAW_DOCKER_TEST_CONTEXT: default
+        run: go test -count=1 -run '^TestDocker' -v ./cmd/yaw
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v4
+        with: 
+          username: ${{ vars.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
+      
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            boris1993/yaw
+          flavor: latest=false
+          tags: |
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/master' }}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+            type=ref,event=tag
+            type=sha,format=long,prefix=
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        id: buildx
+        uses: docker/setup-buildx-action@v4
+      
+      - name: Cache Docker layers
+        uses: actions/cache@v6
+        with:
+          path: /tmp/.buildx-cache
+          key: ${{ runner.os }}-buildx-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-buildx-
+      
+      - name: Build and push
+        id: docker_build
+        uses: docker/build-push-action@v7
+        with:
+          context: ./
+          file: ./Dockerfile
+          platforms: linux/amd64, linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-from: type=local,src=/tmp/.buildx-cache
+          cache-to: type=local,dest=/tmp/.buildx-cache
