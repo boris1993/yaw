@@ -43,12 +43,49 @@ services:
 
 volumes:
   yaw-state:
-
+    name: yaw-state
 ```
 
 The `yaw-state` volume stores Yaw's scan lock and self-update state. Use the same volume if you run Yaw again in `--run-once` mode.
 
 To update only selected containers, pass `--label-enable` after the Yaw image name and set `com.centurylinklabs.watchtower.enable=true` on the containers you want Yaw to manage.
+
+## Configurations
+
+### Command-line options
+
+Pass options after the image name in `docker run`, or set `command: ["--interval-hours=6", "--label-enable"]` on the Yaw service in Compose.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--interval-hours` | `24` | Wait this many whole hours after each scan before starting the next one. The minimum is `1` hour. The first scan runs as soon as Yaw is ready. |
+| `--run-once` | `false` | Scan application containers once and exit. This mode skips updates to Yaw itself. |
+| `--label-enable` | `false` | Manage only running containers with `com.centurylinklabs.watchtower.enable=true`. By default, running containers are eligible unless explicitly disabled. |
+| `--health-timeout` | `2m` | Maximum time to wait for a replacement container with a health check to become healthy. |
+| `--observation-window` | `10s` | Time a replacement container without a health check must stay running without restarting. |
+
+Both duration options accept positive Go durations such as `30s` or `1m30s`. Pass `--help` to print the available options.
+
+### Container labels
+
+Apply these Watchtower-compatible labels to the containers you want Yaw to check.
+
+| Label | Description |
+| --- | --- |
+| `com.centurylinklabs.watchtower.enable` | Set to `false` to skip a container. Set to `true` to include it when `--label-enable` is set. |
+| `com.centurylinklabs.watchtower.monitor-only` | Set to `true` to report available updates without pulling images or replacing the container. With `--label-enable`, also set the enable label to `true`. |
+
+### Environment variables
+
+Set these on the Yaw container with `docker run --env` or Compose's `environment` field.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `YAW_CONTAINER` | Container hostname | Use Yaw's container name or ID to identify it. Set this if you assign Yaw a custom hostname. |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker Engine endpoint to connect to. |
+| `DOCKER_API_VERSION` | Automatically negotiated | Force a specific Docker Engine API version, disabling version negotiation. |
+| `DOCKER_CERT_PATH` | Unset | Directory inside the Yaw container containing `ca.pem`, `cert.pem`, and `key.pem` for a TLS connection to Docker Engine. |
+| `DOCKER_TLS_VERIFY` | Unset | Set to `1` to verify the Docker Engine's TLS certificate when using `DOCKER_CERT_PATH`. |
 
 ## License
 
