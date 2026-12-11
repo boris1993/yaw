@@ -13,6 +13,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'cmd/**'
+      - 'tools/branchcov/**'
       - '.github/workflows/build.yml'
       - '!**/*.md'
 
@@ -53,6 +54,9 @@ jobs:
 
       - name: Run unit and API integration tests
         run: go test -race -coverprofile=coverage.txt ./...
+
+      - name: Check branch coverage
+        run: go run ./tools/branchcov/main.go
 
       - name: Run Docker integration tests
         env:

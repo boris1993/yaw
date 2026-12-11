@@ -1,11 +1,15 @@
 package main
 
 import (
+	"encoding/json"
+	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 )
 
@@ -111,5 +115,77 @@ func TestPrepareRejectsSharedContainerNamespaces(t *testing.T) {
 				t.Fatal("expected to skip replacing the container with shared resources")
 			}
 		})
+	}
+}
+
+func TestPrepareRejectsConfigurationItCannotReconstruct(t *testing.T) {
+	port, err := network.ParsePort("8080/tcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(*container.InspectResponse)
+		want  string
+	}{
+		{name: "static network address", setup: func(c *container.InspectResponse) {
+			c.NetworkSettings.Networks = map[string]*network.EndpointSettings{
+				"static": {IPAMConfig: &network.EndpointIPAMConfig{IPv4Address: netip.MustParseAddr("172.28.0.5")}},
+			}
+		}, want: "cannot stage network static"},
+		{name: "published port missing from inspect", setup: func(c *container.InspectResponse) {
+			c.HostConfig.PortBindings = network.PortMap{port: {{HostPort: "8080"}}}
+		}, want: "cannot determine published port"},
+		{name: "random port has not been assigned", setup: func(c *container.InspectResponse) {
+			c.NetworkSettings.Ports = network.PortMap{port: {{}}}
+		}, want: "cannot determine published port"},
+		{name: "Compose one-off task", setup: func(c *container.InspectResponse) {
+			c.Config.Labels["com.docker.compose.oneoff"] = "True"
+		}, want: "Compose one-off container"},
+		{name: "inspect missing network settings", setup: func(c *container.InspectResponse) {
+			c.NetworkSettings = nil
+		}, want: "incomplete container configuration"},
+		{name: "external volume driver", setup: func(c *container.InspectResponse) {
+			c.Mounts = []container.MountPoint{{Type: mount.TypeVolume, Name: "archive", Driver: "nfs", Destination: "/data"}}
+		}, want: "cannot verify the existing volume name and local driver"},
+		{name: "cluster mount", setup: func(c *container.InspectResponse) {
+			c.Mounts = []container.MountPoint{{Type: mount.TypeCluster, Name: "archive", Destination: "/data"}}
+		}, want: "cannot recreate mount type"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := runningService("web", map[string]string{})
+			tc.setup(&service)
+			if _, err := prepare(service, image.InspectResponse{}, nil, targetImage{}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("prepare = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestPrepareKeepsExplicitHostnameAndInheritsImageCommand(t *testing.T) {
+	service := runningService("0123456789ab0123456789ab", nil)
+	service.Config.Hostname = "workers.internal"
+	service.Config.Entrypoint = []string{"/entrypoint"}
+	service.Config.Cmd = []string{"old-default"}
+	var old image.InspectResponse
+	if err := json.Unmarshal([]byte(`{"Config":{"Entrypoint":["/entrypoint"],"Cmd":["old-default"]}}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := prepare(service, old, nil, targetImage{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Config.Hostname != "workers.internal" || opts.Config.Cmd != nil || opts.Config.Entrypoint != nil {
+		t.Fatal("the replacement should keep the explicit hostname and inherit the new image's command")
+	}
+
+	service.Config.Hostname = service.ID[:12]
+	service.Config.Cmd = []string{"user-override"}
+	opts, err = prepare(service, old, nil, targetImage{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Config.Hostname != "" || !slices.Equal(opts.Config.Cmd, service.Config.Cmd) {
+		t.Fatal("the replacement should get a fresh default hostname and keep its command override")
 	}
 }

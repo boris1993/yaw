@@ -12,6 +12,8 @@
 
 默认测试覆盖纯逻辑和 Docker API 请求，无需启动 daemon。真实容器重建测试可用 `YAW_DOCKER_TEST_CONTEXT=orbstack go test -run '^TestDockerReplacement' -v ./cmd/yaw` 运行。测试使用本次创建的 HTTP 容器和卷，验证更新后能继续提供原有数据。
 
+从项目根目录运行 `go run ./tools/branchcov/main.go` 可复现 CI 的分支覆盖率检查。检查在临时副本中运行，无需 Docker。覆盖率低于 80% 时，命令列出未覆盖分支并返回非零退出码。
+
 ## 实现约束
 
 - 在触碰旧容器前完成镜像准备、配置校验和目标重新确认。验证从本地读取的运行配置时，尤其检查匿名卷、共享命名空间和会自动删除的容器。确认无法保留关键运行配置及原有挂载时直接跳过。

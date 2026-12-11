@@ -39,6 +39,8 @@
 - [x] 验证首次和后续健康查询在截止时退出，后续容器继续处理。覆盖正常健康、不健康、无健康检查的观察窗口和父 context 取消。
 - [x] 验证仓库简写、带端口的 registry、固定 digest、原始镜像 ID 和无效引用的分类。
 - [x] 验证共享网络、IPC、PID、UTS 或卷时跳过重建，普通容器仍可在 OrbStack 更新并保留端口及卷数据。
+- [x] 补充启动与 Docker 连接、扫描期间容器消失、镜像查询和拉取失败、重建各阶段及自更新接管的测试。分支覆盖率达到 80%。
+- [x] 在 `.github/workflows/build.yml` 中执行可在本地复现的分支覆盖率门槛，低于 80% 时让构建任务失败。
 
 ## 验收记录
 
@@ -51,3 +53,5 @@
 - `go test ./...` 覆盖了两种纳管模式、只监控、拉取失败后继续本轮、保留不健康的替换容器、扫描互斥及自更新交接。
 - `YAW_DOCKER_TEST_CONTEXT=orbstack go test -run '^TestDockerReplacement' -v ./cmd/yaw` 通过。测试更新一次性 HTTP 容器，验证镜像变更后仍使用原端口、原卷和运行配置，且服务能读出更新前写入的数据。
 - 代码审查整改后，`go test -race -count=1 ./...`、`go vet ./...` 和 `YAW_DOCKER_TEST_CONTEXT=orbstack go test -count=1 -run '^TestDockerReplacement' -v ./cmd/yaw` 均通过。
+- 回归测试补充后，在临时插桩副本执行 `go test -count=1 -v ./cmd/yaw`，分支覆盖由 182/366（49.73%）提升至 295/366（80.60%）。在原始源码执行 `go test -count=1 -coverprofile=/tmp/yaw-after.cover ./...`，语句覆盖由 60.7% 提升至 88.0%。竞态测试、`go vet ./...`、格式检查和 OrbStack 真实容器重建测试再次通过。
+- `go run ./tools/branchcov/main.go` 在当前工作区测得 295/366（80.60%），退出码为 0。用同一命令检查补充回归测试前的提交 `7e0a5c8`，测得 182/366（49.73%），列出未覆盖分支并以退出码 1 结束。
