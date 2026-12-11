@@ -82,10 +82,10 @@
 | CLI-07 | 本地及发布流程检查分支覆盖 | 低于 80% 失败，保持原统计范围 | Verified | [故障注入][negative]，移除故障后完整验证恢复通过；首版归档有原始正反例 |
 | CLI-08 | 验收真实镜像 | 记录环境、平台、命令、结果和缺口，不披露配置 | Verified | 首版归档，后续按[测试指南](docs/testing.md)执行 |
 | CLI-09 | 普通 PR 提交代码 | 运行 yaw-verify，但不发布 | Verified | [GitHub PR 验证][check] |
-| CLI-11 | PR 只改文档 | 仍报告 yaw-verify，不发布 | Pending | 待工作流进入默认分支后实测 |
-| CLI-12 | Dependabot 提交 PR | 仅在相同提交验证通过后允许自动合并 | Blocked | 等待真实 Dependabot PR |
-| CLI-13 | 启用 master 必需检查 | 失败检查阻止合并，保留原有约束 | Blocked | 待 CLI-11、CLI-12 取得实际证据再启用 |
+| CLI-11 | PR 只改文档 | 仍报告 yaw-verify，不发布 | Verified | [纯文档 PR 检查](https://github.com/boris1993/yaw/actions/runs/48776857904/job/149954843189) |
+| CLI-12 | Dependabot 提交 PR | 仅在相同提交验证通过后允许自动合并 | Verified | [PR #8](https://github.com/boris1993/yaw/pull/8) 的[验证与自动合并任务](https://github.com/boris1993/yaw/actions/runs/48778131183) |
+| CLI-13 | 启用 master 必需检查 | 失败检查阻止合并，保留原有约束 | Verified | [master 规则](https://github.com/boris1993/yaw/settings/rules/29278623)已启用，[PR #9](https://github.com/boris1993/yaw/pull/9) 的 [yaw-verify 失败](https://github.com/boris1993/yaw/actions/runs/48781370564/job/149970387764)时标为 Required，不能直接合并 |
 
-[check]: https://github.com/boris1993/yaw/actions/runs/48773056797/job/149941853528
+[check]: https://github.com/boris1993/yaw/actions/runs/48775892504/job/149951548451
 [e2e]: https://github.com/boris1993/yaw/actions/runs/48775025857/job/149948585459
 [negative]: https://github.com/boris1993/yaw/actions/runs/48775025857/job/149948585987
