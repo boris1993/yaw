@@ -1,0 +1,29 @@
+name: Check changes
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: yaw-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Verify Go and Docker behavior
+        env:
+          YAW_DOCKER_TEST_CONTEXT: default
+        run: make verify
+      - name: Build local image without publishing
+        run: docker build -t yaw:check .
