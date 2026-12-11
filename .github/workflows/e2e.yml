@@ -1,0 +1,20 @@
+name: E2E
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test scan ownership on a fresh Docker daemon
+        env:
+          YAW_E2E_ISOLATED: "1"
+        run: make test-e2e
