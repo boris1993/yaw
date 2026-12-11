@@ -1,6 +1,6 @@
 <div align="center" markdown="1">
     <h1>YAW</h1>
-    English | [简体中文](README_zh.md)<br>
+    English | <a href=README_zh.md>简体中文</a><br>
     <b>Yet Another Watchtower</b><br>
     A process for automating Docker container image updates<br>
     <br>

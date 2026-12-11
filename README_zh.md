@@ -1,6 +1,6 @@
 <div align="center" markdown="1">
     <h1>YAW</h1>
-    [English](README.md) | 简体中文<br>
+    <a href=README.md>English</a> | 简体中文<br>
     <b>Yet Another Watchtower</b><br>
     自动更新 Docker 容器镜像<br>
     <br>
