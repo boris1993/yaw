@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -202,12 +203,27 @@ func TestScanDoesNotOverlapAnotherInstance(t *testing.T) {
 }
 
 func TestScanContinuesWhenSelfUpdateCannotStart(t *testing.T) {
+	checkFailedCandidate(t, false)
+}
+
+func TestScanContinuesAfterCandidateReadinessTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		checkFailedCandidate(t, true)
+		if elapsed := time.Since(start); elapsed != handoffTimeout {
+			t.Fatalf("readiness wait = %v, want %v", elapsed, handoffTimeout)
+		}
+	})
+}
+
+func checkFailedCandidate(t *testing.T, stall bool) {
+	t.Helper()
 	t.Setenv(handoffEnv, "")
 	self := runningService("yaw", map[string]string{updaterLabel: "true"})
 	business := runningService("web", nil)
 	newDigest := "sha256:" + strings.Repeat("a", 64)
 	var checked []string
-	var startedCandidate bool
+	var startedCandidate, restartDisabled, stopped bool
 
 	app, log := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
 		route := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/v1.56")
@@ -228,13 +244,23 @@ func TestScanContinuesWhenSelfUpdateCannotStart(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprint(w, `{"Id":"candidate"}`)
 		case "GET /containers/candidate/json":
-			fmt.Fprint(w, `{"Id":"candidate","Image":"sha256:updated","Config":{}}`)
+			fmt.Fprintf(w, `{"Id":"candidate","Image":"sha256:updated","Config":{},"State":{"Running":%t}}`, startedCandidate)
 		case "POST /containers/candidate/start":
 			startedCandidate = true
+			if stall {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			http.Error(w, `{"message":"exec format error"}`, http.StatusInternalServerError)
 		case "POST /containers/candidate/update":
+			var change struct{ RestartPolicy container.RestartPolicy }
+			if err := json.NewDecoder(req.Body).Decode(&change); err != nil {
+				t.Fatal(err)
+			}
+			restartDisabled = change.RestartPolicy.Name == "no"
 			fmt.Fprint(w, `{"Warnings":[]}`)
 		case "POST /containers/candidate/stop":
+			stopped = restartDisabled
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected Docker request: %s", route)
@@ -254,7 +280,14 @@ func TestScanContinuesWhenSelfUpdateCannotStart(t *testing.T) {
 	if err == nil || !startedCandidate || !slices.Equal(checked, []string{"yaw", "web"}) {
 		t.Fatalf("scan result: %v, started candidate: %v, checked: %v", err, startedCandidate, checked)
 	}
-	if output := log.String(); !strings.Contains(output, "exec format error") ||
+	if grant, err := app.readGrant(); err != nil || grant.To != "" || !stopped {
+		t.Fatalf("candidate cleanup failed: stopped=%t, granted=%t, err=%v", stopped, grant.To != "", err)
+	}
+	reason := "exec format error"
+	if stall {
+		reason = "context deadline exceeded"
+	}
+	if output := log.String(); !strings.Contains(output, reason) ||
 		!strings.Contains(output, `"container_id":"web"`) || !strings.Contains(output, `"result":"current"`) {
 		t.Fatalf("missing candidate failure or business scan result: %s", output)
 	}
@@ -501,5 +534,127 @@ func TestHandoffReservesTheNextScanForTheNewInstance(t *testing.T) {
 	t.Setenv(handoffEnv, grant.Token)
 	if err := app.scan(context.Background()); err != nil || scans != 1 || !retired || !app.active(grant.Token, grant.To) {
 		t.Fatalf("new instance could not take over: %v, scans=%d, retired=%v", err, scans, retired)
+	}
+}
+
+func TestScanContinuesWhenContainerInventoryChanges(t *testing.T) {
+	t.Setenv(handoffEnv, "")
+	removed := runningService("removed", nil)
+	inaccessible := runningService("inaccessible", nil)
+	worker := runningService("worker", nil)
+	var checks int
+	app, log := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
+		switch route := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/v1.56"); route {
+		case "GET /containers/json":
+			writeContainerList(t, w, removed, inaccessible, worker)
+		case "GET /containers/removed/json":
+			http.Error(w, `{"message":"No such container"}`, http.StatusNotFound)
+		case "GET /containers/inaccessible/json":
+			http.Error(w, `{"message":"inspect unavailable"}`, http.StatusInternalServerError)
+		case "GET /containers/worker/json":
+			writeEngineJSON(t, w, worker)
+		case "GET /images/sha256:running/json":
+			fmt.Fprint(w, `{"Os":"linux","Architecture":"amd64"}`)
+		default:
+			t.Errorf("unexpected Docker request: %s", route)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	app.registry = registryResolver(func(_ context.Context, tag name.Tag, _ ocispec.Platform) (remoteImage, error) {
+		checks++
+		if tag.RepositoryStr() != worker.ID {
+			t.Errorf("checked %s, want %s", tag.RepositoryStr(), worker.ID)
+		}
+		return remoteImage{config: worker.Image}, nil
+	})
+	err := app.scan(t.Context())
+	if err == nil || err.Error() != "1 container operations failed" || checks != 1 {
+		t.Fatalf("scan = %v, registry checks = %d, want one failure and one check", err, checks)
+	}
+	if output := log.String(); !strings.Contains(output, "inspect unavailable") || strings.Contains(output, "No such container") {
+		t.Fatalf("unexpected inspection logs: %s", output)
+	}
+}
+
+func TestProcessChecksImageBeforeMutatingDocker(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		setup     func(*container.InspectResponse)
+		inspect   string
+		resolve   string
+		want      string
+		wantStage string
+	}{
+		{name: "invalid image reference", setup: func(c *container.InspectResponse) { c.Config.Image = "web:bad tag" }, want: "image reference"},
+		{name: "config unavailable", setup: func(c *container.InspectResponse) { c.Config = nil }, want: "configuration missing"},
+		{name: "local image removed", inspect: "gone", want: "inspect running image"},
+		{name: "image platform unknown", inspect: "unknown", want: "unknown platform"},
+		{name: "registry check denied", resolve: "denied", want: "registry check"},
+		{name: "matching platform manifest despite changed config", setup: func(c *container.InspectResponse) {
+			c.ImageManifestDescriptor = &ocispec.Descriptor{Digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				Platform: &ocispec.Platform{OS: "linux", Architecture: "arm64"}}
+		}, wantStage: "current"},
+		{name: "unsafe to replace auto removal container", setup: func(c *container.InspectResponse) {
+			c.HostConfig.AutoRemove = true
+		}, wantStage: "container skipped"},
+		{name: "Docker denies pull request", want: "pull", wantStage: "pull"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := runningService("web", nil)
+			if tc.setup != nil {
+				tc.setup(&service)
+			}
+			var pulls, checks int
+			app, log := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
+				switch route := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/v1.56"); route {
+				case "GET /images/sha256:running/json":
+					switch tc.inspect {
+					case "gone":
+						http.Error(w, `{"message":"image removed"}`, http.StatusNotFound)
+					case "unknown":
+						fmt.Fprint(w, `{}`)
+					default:
+						fmt.Fprint(w, `{"Os":"linux","Architecture":"amd64"}`)
+					}
+				case "POST /images/create":
+					pulls++
+					http.Error(w, `{"message":"pull denied"}`, http.StatusForbidden)
+				default:
+					t.Errorf("unexpected Docker request: %s", route)
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			})
+			app.registry = registryResolver(func(_ context.Context, tag name.Tag, platform ocispec.Platform) (remoteImage, error) {
+				checks++
+				if tc.resolve == "denied" {
+					return remoteImage{}, errors.New("access denied")
+				}
+				if descriptor := service.ImageManifestDescriptor; descriptor != nil && platform.Architecture != descriptor.Platform.Architecture {
+					t.Errorf("resolved platform %s, want %s", platform.Architecture, descriptor.Platform.Architecture)
+				}
+				manifest := "sha256:" + strings.Repeat("a", 64)
+				return remoteImage{pinned: tag.Context().Digest(manifest).Name(), manifest: manifest, config: "sha256:updated"}, nil
+			})
+			err := app.process(t.Context(), service, nil)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("process = %v, want error containing %q", err, tc.want)
+			}
+			wantPulls := 0
+			if tc.wantStage == "pull" {
+				wantPulls = 1
+			} else if !strings.Contains(log.String(), tc.wantStage) {
+				t.Fatalf("missing check result %q in %s", tc.wantStage, log)
+			}
+			if pulls != wantPulls {
+				t.Fatalf("pulls = %d, want %d", pulls, wantPulls)
+			}
+			wantChecks := 0
+			if tc.resolve != "" || tc.wantStage != "" {
+				wantChecks = 1
+			}
+			if checks != wantChecks {
+				t.Fatalf("registry checks = %d, want %d", checks, wantChecks)
+			}
+		})
 	}
 }

@@ -1,0 +1,33 @@
+# 测试与验收
+
+从仓库根目录用 Go 1.26 或更高版本和 Make 执行。验收按[任务编号](../TASKS.md)记录，明确环境与缺口。
+
+## 无需 Docker 的检查
+
+- `make check` 检查 Go 格式、模块完整性、vet 和普通测试。格式检查不改文件。
+- `make test-race` 禁用测试缓存，生成 `coverage.txt` 语句覆盖报告。
+- `make coverage` 启动 `go run ./tools/branchcov/main.go`。它在临时副本插桩，清空 Docker context，检查 cmd/yaw 的分支覆盖率。阈值由工具定义，统计口径见[首版归档](plans/v1.md#验证与验收)。
+- 模拟 Engine 测试断言实际 API 调用及禁止的副作用。进程测试使用临时状态目录、独立进程、文件锁和显式同步，验证调度、正常退出及强制终止。交接超时通过 Go 虚拟时钟推进。
+
+## 真实 Docker 重建
+
+```sh
+YAW_DOCKER_TEST_CONTEXT=orbstack make test-integration
+YAW_DOCKER_TEST_CONTEXT=orbstack make verify
+```
+
+仅使用明确指定的本地 Unix socket。测试创建一次性 HTTP 容器和数据卷，切换本地镜像后验证端口、卷身份、运行配置及 HTTP 数据，清理本次测试资源。缺失 context、找不到目标用例或跳过均不算验收通过。完整验证先做静态检查、竞态和分支覆盖率检查，再跑真实重建。
+
+## 隔离端到端验收
+
+在 GitHub Actions 中手动运行 E2E 工作流，使用全新的 GitHub 托管 Linux Runner。在可销毁的独占 Linux 主机上也可显式执行 `YAW_E2E_ISOLATED=1 make test-e2e`。要求默认本地 Docker socket、空容器及卷列表，以及 Bash、Git、jq、curl 和 GNU date。每次使用新环境，执行后销毁主机。使用回环地址上的临时仓库和固定名状态卷，禁止复用已有同名卷。正式 Docker Hub 无需登录。故障镜像只供测试，不能发布。
+
+测试按场景创建专用 HTTP 服务，在旧实例启动前移动本地同名 tag。候选镜像中的临时入口等待测试驱动发令，成功路径执行原 Yaw 二进制，超时路径不发布就绪，授权后退出路径发布就绪并在核对授权后退出。崩溃路径在持锁时强制结束旧进程。脚本不改变产品超时和协议，逐例清理本次创建的容器与卷。
+
+对照 LOCK 和 HANDOFF 编号检查扫描执行者、单次退出码、超时、授权到期后的恢复及业务数据。记录提交、Engine 版本、平台、命令、结果及未验证场景。不要上传完整 inspect、状态文件、交接令牌或认证信息。
+
+## 合并门禁
+
+PR 的验证任务仅使用只读权限。在同仓库的 Dependabot PR 上，验证成功后才调用独立的自动合并工作流。合并时校验提交 SHA，专用令牌从 Dependabot secrets 提供，不传给测试代码。
+
+先验证普通、文档和 Dependabot PR 都能报告 `yaw-verify`。用临时分支分别注入格式错误、失败测试和分支覆盖不足，恢复后确认检查转绿。核对 master 上已有规则和保护，在保留原约束的前提下加入 GitHub Actions 来源的同名必需检查。用实际 Dependabot PR 检查自动合并会等待成功，保留各次运行链接。未取得证据时保留未完成状态。
