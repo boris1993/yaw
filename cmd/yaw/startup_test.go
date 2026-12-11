@@ -172,14 +172,18 @@ func TestCandidateStartupRequiresValidHandoff(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				ctx, cancel := context.WithTimeout(t.Context(), 3*handoffTimeout)
+				limit := 450 * time.Millisecond // The caller may cancel before the handoff timeout.
+				if tc.expired {
+					limit = 3 * handoffTimeout
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), limit)
 				defer cancel()
 				err := app.run(ctx)
 				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "wait for update handoff") {
 					t.Fatalf("candidate without grant = %v, want handoff wait timeout", err)
 				}
-				if ctx.Err() != nil || app.active(token, self.ID) {
-					t.Fatal("candidate lacked an independent deadline or became active")
+				if (ctx.Err() == nil) != tc.expired || app.active(token, self.ID) {
+					t.Fatal("candidate used the wrong deadline or became active")
 				}
 				if _, err := os.Stat(app.statePath("ready-" + token)); err != nil {
 					t.Fatalf("candidate did not publish readiness: %v", err)
