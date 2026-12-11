@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -114,6 +115,7 @@ func TestCandidateStartupRequiresValidHandoff(t *testing.T) {
 		listError bool
 		duplicate bool
 		badToken  bool
+		expired   bool
 		want      string
 	}{
 		{name: "tries to run in single scan mode", once: true, want: "persistent mode"},
@@ -121,6 +123,7 @@ func TestCandidateStartupRequiresValidHandoff(t *testing.T) {
 		{name: "ambiguous candidate identity", duplicate: true, want: "unique self-update candidate"},
 		{name: "malformed token", badToken: true, want: "invalid self-update token"},
 		{name: "old updater never grants ownership"},
+		{name: "failed candidate restarts after grant expired", expired: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			token := nonce()
@@ -160,11 +163,23 @@ func TestCandidateStartupRequiresValidHandoff(t *testing.T) {
 				return
 			}
 			synctest.Test(t, func(t *testing.T) {
-				ctx, cancel := context.WithTimeout(t.Context(), 450*time.Millisecond)
+				if tc.expired {
+					raw, err := json.Marshal(handoff{Token: token, To: self.ID, Until: time.Now().Add(-time.Second)})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := app.writeState("handoff.json", raw); err != nil {
+						t.Fatal(err)
+					}
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 3*handoffTimeout)
 				defer cancel()
 				err := app.run(ctx)
 				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "wait for update handoff") {
 					t.Fatalf("candidate without grant = %v, want handoff wait timeout", err)
+				}
+				if ctx.Err() != nil || app.active(token, self.ID) {
+					t.Fatal("candidate lacked an independent deadline or became active")
 				}
 				if _, err := os.Stat(app.statePath("ready-" + token)); err != nil {
 					t.Fatalf("candidate did not publish readiness: %v", err)

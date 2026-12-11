@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -202,12 +203,27 @@ func TestScanDoesNotOverlapAnotherInstance(t *testing.T) {
 }
 
 func TestScanContinuesWhenSelfUpdateCannotStart(t *testing.T) {
+	checkFailedCandidate(t, false)
+}
+
+func TestScanContinuesAfterCandidateReadinessTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		checkFailedCandidate(t, true)
+		if elapsed := time.Since(start); elapsed != handoffTimeout {
+			t.Fatalf("readiness wait = %v, want %v", elapsed, handoffTimeout)
+		}
+	})
+}
+
+func checkFailedCandidate(t *testing.T, stall bool) {
+	t.Helper()
 	t.Setenv(handoffEnv, "")
 	self := runningService("yaw", map[string]string{updaterLabel: "true"})
 	business := runningService("web", nil)
 	newDigest := "sha256:" + strings.Repeat("a", 64)
 	var checked []string
-	var startedCandidate bool
+	var startedCandidate, restartDisabled, stopped bool
 
 	app, log := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
 		route := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/v1.56")
@@ -228,13 +244,23 @@ func TestScanContinuesWhenSelfUpdateCannotStart(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprint(w, `{"Id":"candidate"}`)
 		case "GET /containers/candidate/json":
-			fmt.Fprint(w, `{"Id":"candidate","Image":"sha256:updated","Config":{}}`)
+			fmt.Fprintf(w, `{"Id":"candidate","Image":"sha256:updated","Config":{},"State":{"Running":%t}}`, startedCandidate)
 		case "POST /containers/candidate/start":
 			startedCandidate = true
+			if stall {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			http.Error(w, `{"message":"exec format error"}`, http.StatusInternalServerError)
 		case "POST /containers/candidate/update":
+			var change struct{ RestartPolicy container.RestartPolicy }
+			if err := json.NewDecoder(req.Body).Decode(&change); err != nil {
+				t.Fatal(err)
+			}
+			restartDisabled = change.RestartPolicy.Name == "no"
 			fmt.Fprint(w, `{"Warnings":[]}`)
 		case "POST /containers/candidate/stop":
+			stopped = restartDisabled
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected Docker request: %s", route)
@@ -254,7 +280,14 @@ func TestScanContinuesWhenSelfUpdateCannotStart(t *testing.T) {
 	if err == nil || !startedCandidate || !slices.Equal(checked, []string{"yaw", "web"}) {
 		t.Fatalf("scan result: %v, started candidate: %v, checked: %v", err, startedCandidate, checked)
 	}
-	if output := log.String(); !strings.Contains(output, "exec format error") ||
+	if grant, err := app.readGrant(); err != nil || grant.To != "" || !stopped {
+		t.Fatalf("candidate cleanup failed: stopped=%t, granted=%t, err=%v", stopped, grant.To != "", err)
+	}
+	reason := "exec format error"
+	if stall {
+		reason = "context deadline exceeded"
+	}
+	if output := log.String(); !strings.Contains(output, reason) ||
 		!strings.Contains(output, `"container_id":"web"`) || !strings.Contains(output, `"result":"current"`) {
 		t.Fatalf("missing candidate failure or business scan result: %s", output)
 	}

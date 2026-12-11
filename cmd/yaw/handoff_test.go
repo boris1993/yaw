@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -159,19 +160,29 @@ func TestExpiredHandoffDoesNotBlockAnotherUpdater(t *testing.T) {
 		}
 		writeContainerList(t, w)
 	})
-	raw, err := json.Marshal(handoff{Token: token, From: "previous-yaw", To: "candidate", Until: time.Now().Add(-time.Minute)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.writeState("handoff.json", raw); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.scan(t.Context()); err != nil {
-		t.Fatalf("expired handoff blocked scanning: %v", err)
-	}
-	t.Setenv(handoffEnv, token)
-	app.self = "candidate"
-	if err := app.scan(t.Context()); err == nil || !strings.Contains(err.Error(), "did not receive an active handoff") {
-		t.Fatalf("expired candidate was allowed to scan: %v", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		raw, err := json.Marshal(handoff{Token: token, From: "previous-yaw", To: "candidate", Until: time.Now().Add(handoffTimeout)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := app.writeState("handoff.json", raw); err != nil {
+			t.Fatal(err)
+		}
+		// The candidate exited after the grant was written but before claiming it.
+		if err := app.scan(t.Context()); !errors.Is(err, errBusy) {
+			t.Fatalf("unclaimed handoff must remain reserved: %v", err)
+		}
+		time.Sleep(handoffTimeout + time.Nanosecond)
+		if err := app.scan(t.Context()); err != nil {
+			t.Fatalf("expired handoff blocked scanning: %v", err)
+		}
+		t.Setenv(handoffEnv, token)
+		app.self = "candidate"
+		if err := app.scan(t.Context()); err == nil || !strings.Contains(err.Error(), "did not receive an active handoff") {
+			t.Fatalf("expired candidate was allowed to scan: %v", err)
+		}
+		if app.active(token, app.self) {
+			t.Fatal("expired candidate became active")
+		}
+	})
 }
