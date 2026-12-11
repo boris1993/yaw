@@ -1,13 +1,15 @@
 name: E2E
 
 on:
-  workflow_dispatch:
+  pull_request:
+    branches: [master]
 
 permissions:
   contents: read
 
 jobs:
   isolated:
+    if: github.head_ref == 'codex/yaw-check-probes' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -18,3 +20,34 @@ jobs:
         env:
           YAW_E2E_ISOLATED: "1"
         run: make test-e2e
+  negative-controls:
+    if: github.head_ref == 'codex/yaw-check-probes' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check rejection of bad format, failing test and low coverage
+        env:
+          YAW_DOCKER_TEST_CONTEXT: default
+        run: |
+          set -euo pipefail
+          reject() {
+            if make verify > "$RUNNER_TEMP/probe.log" 2>&1; then echo "unexpected pass"; exit 1; fi
+            grep -F "$1" "$RUNNER_TEMP/probe.log" || { tail -25 "$RUNNER_TEMP/probe.log"; exit 1; }
+          }
+          printf 'package main\nfunc    probe() {}\n' >cmd/yaw/probe.go
+          reject "Run gofmt on"
+          printf 'package main\n\nimport "testing"\n\nfunc TestProbe(t *testing.T) { t.Fatal("expected probe failure") }\n' >cmd/yaw/probe_test.go
+          gofmt -w cmd/yaw/probe*.go
+          reject "expected probe failure"
+          rm cmd/yaw/probe_test.go
+          { echo "package main"; echo "func probe(n int) {"; for i in {1..20}; do echo "if n == $i { return }"; done; echo "}"; } >cmd/yaw/probe.go
+          gofmt -w cmd/yaw/probe.go
+          reject "Branch coverage below minimum"
+          rm cmd/yaw/probe.go
+          make verify
