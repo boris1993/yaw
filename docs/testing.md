@@ -31,3 +31,9 @@ YAW_DOCKER_TEST_CONTEXT=orbstack make verify
 PR 的验证任务仅使用只读权限。在同仓库的 Dependabot PR 上，验证成功后才调用独立的自动合并工作流。合并时校验提交 SHA，专用令牌从 Dependabot secrets 提供，不传给测试代码。
 
 先验证普通、文档和 Dependabot PR 都能报告 `yaw-verify`。用临时分支分别注入格式错误、失败测试和分支覆盖不足，恢复后确认检查转绿。核对 master 上已有规则和保护，在保留原约束的前提下加入 GitHub Actions 来源的同名必需检查。用实际 Dependabot PR 检查自动合并会等待成功，保留各次运行链接。未取得证据时保留未完成状态。
+
+## 如何复核一次交付
+
+在 PR 的 Checks 中打开 `yaw-verify`，核对当前提交、分支覆盖率、真实重建测试的 PASS 和本地镜像构建结果。纯文档 PR 也执行这项检查。切勿将跳过的自动合并任务当作 Dependabot 验收证据。
+
+合并代码变更后，在构建工作流中核对合并提交、再次验证结果、镜像标签和双平台清单。手动验收交接时，记录 E2E 工作流链接，逐项核对 `crash`、`success`、`timeout`、`exit-after-grant` 的退出码与数据断言。首轮示例见[隔离容器验收](https://github.com/boris1993/yaw/actions/runs/48775025857/job/149948585459)和[三类故障注入](https://github.com/boris1993/yaw/actions/runs/48775025857/job/149948585987)。
