@@ -76,7 +76,7 @@ func run() int {
 		return 1
 	}
 	defer engine.Close()
-	app := &updater{engine: engine, registry: anonymousRegistry{}, cfg: cfg, log: log, state: stateDir}
+	app := &updater{engine: engine, cfg: cfg, log: log, state: stateDir}
 	if err := app.run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		log.Error("execution failed", "error", err)
 		return 1

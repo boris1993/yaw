@@ -37,6 +37,8 @@ func TestScanProcessHelper(t *testing.T) {
 			w.Header().Set("API-Version", "1.56")
 		case "GET /containers/yaw/json":
 			writeEngineJSON(t, w, updaterService("yaw"))
+		case "GET /info":
+			fmt.Fprint(w, `{}`)
 		case "GET /containers/json":
 			wait("scanning")
 			writeContainerList(t, w)

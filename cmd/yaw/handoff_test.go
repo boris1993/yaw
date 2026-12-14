@@ -153,6 +153,10 @@ func TestExpiredHandoffDoesNotBlockAnotherUpdater(t *testing.T) {
 	t.Setenv(handoffEnv, "")
 	token := nonce()
 	app, _ := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/info") {
+			fmt.Fprint(w, `{}`)
+			return
+		}
 		if req.Method != http.MethodGet || !strings.HasSuffix(req.URL.Path, "/containers/json") {
 			t.Errorf("unexpected Docker request: %s %s", req.Method, req.URL.Path)
 			w.WriteHeader(http.StatusInternalServerError)

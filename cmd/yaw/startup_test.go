@@ -81,6 +81,8 @@ func TestUpdaterStartup(t *testing.T) {
 					if tc.persistent {
 						cancel()
 					}
+				case "GET /info":
+					fmt.Fprint(w, `{}`)
 				default:
 					t.Errorf("unexpected Docker request: %s", route)
 					w.WriteHeader(http.StatusInternalServerError)

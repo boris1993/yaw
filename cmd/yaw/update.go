@@ -141,6 +141,13 @@ func (u *updater) scan(ctx context.Context) error {
 		return err
 	}
 
+	registry := u.registry
+	if registry == nil {
+		registry = u.registryForScan(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	list, err := u.engine.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
 		return err
@@ -169,7 +176,7 @@ func (u *updater) scan(ctx context.Context) error {
 			if (pass == 0) != self {
 				continue
 			}
-			err := u.process(ctx, c, containers)
+			err := u.process(ctx, registry, c, containers)
 			if errors.Is(err, errHandedOff) {
 				return err
 			}
@@ -186,7 +193,23 @@ func (u *updater) scan(ctx context.Context) error {
 	return nil
 }
 
-func (u *updater) process(ctx context.Context, c container.InspectResponse, all []container.InspectResponse) error {
+func (u *updater) registryForScan(ctx context.Context) imageRegistry {
+	infoCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	result, err := u.engine.Info(infoCtx, client.InfoOptions{})
+	if err != nil {
+		if ctx.Err() == nil {
+			u.log.Warn("registry mirror discovery failed", "reason", registryErrorReason(err))
+		}
+		return anonymousRegistry{}
+	}
+	if result.Info.RegistryConfig == nil {
+		return anonymousRegistry{}
+	}
+	return anonymousRegistry{mirrors: registryMirrors(result.Info.RegistryConfig.Mirrors, u.log)}
+}
+
+func (u *updater) process(ctx context.Context, registry imageRegistry, c container.InspectResponse, all []container.InspectResponse) error {
 	if c.Config == nil {
 		return errors.New("inspect: container configuration missing")
 	}
@@ -224,7 +247,7 @@ func (u *updater) process(ctx context.Context, c container.InspectResponse, all 
 		return errors.New("inspect running image: unknown platform")
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	resolved, err := u.registry.resolve(checkCtx, tag, platform)
+	resolved, err := registry.resolve(checkCtx, tag, platform)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("registry check: %w", err)

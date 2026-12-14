@@ -175,8 +175,13 @@ func TestScanContinuesAfterPullFailureWithoutChangingMonitorOnlyContainer(t *tes
 
 func TestScanDoesNotOverlapAnotherInstance(t *testing.T) {
 	t.Setenv(handoffEnv, "")
-	var scans int
+	var scans, discoveries int
 	app, _ := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/info") {
+			discoveries++
+			fmt.Fprint(w, `{}`)
+			return
+		}
 		if req.Method != http.MethodGet || !strings.HasSuffix(req.URL.Path, "/containers/json") {
 			t.Errorf("unexpected Docker request: %s %s", req.Method, req.URL.Path)
 			http.Error(w, "unexpected action", http.StatusInternalServerError)
@@ -193,8 +198,8 @@ func TestScanDoesNotOverlapAnotherInstance(t *testing.T) {
 	}
 	err = app.scan(context.Background())
 	unlockState(lock)
-	if !errors.Is(err, errBusy) || scans != 0 {
-		t.Fatalf("overlapping scan result: %v, Docker scans: %d", err, scans)
+	if !errors.Is(err, errBusy) || scans != 0 || discoveries != 0 {
+		t.Fatalf("overlapping scan result: %v, Docker scans: %d, discoveries: %d", err, scans, discoveries)
 	}
 
 	if err := app.scan(context.Background()); err != nil || scans != 1 {
@@ -508,6 +513,8 @@ func TestHandoffReservesTheNextScanForTheNewInstance(t *testing.T) {
 		case "DELETE /containers/previous-yaw":
 			retired = true
 			w.WriteHeader(http.StatusNoContent)
+		case "GET /info":
+			fmt.Fprint(w, `{}`)
 		case "GET /containers/json":
 			scans++
 			fmt.Fprint(w, `[]`)
@@ -635,7 +642,7 @@ func TestProcessChecksImageBeforeMutatingDocker(t *testing.T) {
 				manifest := "sha256:" + strings.Repeat("a", 64)
 				return remoteImage{pinned: tag.Context().Digest(manifest).Name(), manifest: manifest, config: "sha256:updated"}, nil
 			})
-			err := app.process(t.Context(), service, nil)
+			err := app.process(t.Context(), app.registry, service, nil)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("process = %v, want error containing %q", err, tc.want)
 			}
