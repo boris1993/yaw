@@ -87,10 +87,6 @@ volumes:
 | `DOCKER_CERT_PATH` | 未设置 | YAW 容器内存放 `ca.pem`、`cert.pem` 和 `key.pem` 的目录，用于通过 TLS 连接 Docker Engine。 |
 | `DOCKER_TLS_VERIFY` | 未设置 | 使用 `DOCKER_CERT_PATH` 时设为 `1`，可验证 Docker Engine 的 TLS 证书。 |
 
-### Docker Hub 镜像站
-
-Yaw 每轮扫描从所连接的 Docker Engine 读取 `registry-mirrors` 列表。对于 Docker Hub 镜像，Yaw 按配置顺序匿名查询，所有镜像站都无法解析运行平台的镜像时，再直接查询 Docker Hub。Yaw 容器必须能够访问镜像站，使用 HTTPS 时还须信任其证书。镜像站列表由现有的 Engine 连接提供，无需挂载 `daemon.json`。
-
 ## 许可证
 
 YAW 采用 [MIT 许可证](LICENSE.txt)。

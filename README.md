@@ -87,10 +87,6 @@ Set these on the Yaw container with `docker run --env` or Compose's `environment
 | `DOCKER_CERT_PATH` | Unset | Directory inside the Yaw container containing `ca.pem`, `cert.pem`, and `key.pem` for a TLS connection to Docker Engine. |
 | `DOCKER_TLS_VERIFY` | Unset | Set to `1` to verify the Docker Engine's TLS certificate when using `DOCKER_CERT_PATH`. |
 
-### Docker Hub registry mirrors
-
-Yaw reads the connected Docker Engine's `registry-mirrors` list each scan. For Docker Hub images it checks the mirrors in order and tries Docker Hub directly if none can resolve the running platform's image. Yaw performs these checks anonymously, and the mirrors must be reachable from the Yaw container. For HTTPS mirrors, the container must trust the mirror's certificate. The Docker Engine connection already supplies the list, so no `daemon.json` mount is required.
-
 ## License
 
 Yaw is licensed under the [MIT License](LICENSE.txt).
