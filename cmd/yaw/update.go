@@ -140,6 +140,7 @@ func (u *updater) scan(ctx context.Context) error {
 	if err := u.claimHandoff(ctx); err != nil {
 		return err
 	}
+	u.log.Info("scan started")
 
 	registry := u.registry
 	if registry == nil {
@@ -165,8 +166,6 @@ func (u *updater) scan(ctx context.Context) error {
 		}
 		containers = append(containers, c)
 	}
-	u.log.Info("scan started", "containers", len(containers))
-
 	for pass := range 2 {
 		for _, c := range containers {
 			if err := ctx.Err(); err != nil {
@@ -186,7 +185,7 @@ func (u *updater) scan(ctx context.Context) error {
 			}
 		}
 	}
-	u.log.Info("scan finished", "failed", failed)
+	u.log.Info("scan finished", "containers", len(containers), "failed", failed)
 	if failed > 0 {
 		return fmt.Errorf("%d container operations failed", failed)
 	}
@@ -268,10 +267,10 @@ func (u *updater) process(ctx context.Context, registry imageRegistry, c contain
 		log.Info("container skipped", "reason", err.Error())
 		return nil
 	}
+	log.Info("starting update")
 	if err := u.pull(ctx, target, c.Config.Image); err != nil {
 		return fmt.Errorf("pull: %w", err)
 	}
-	log.Info("starting update")
 	if c.ID == u.self {
 		err = u.selfUpdate(ctx, c, creation, target)
 	} else {

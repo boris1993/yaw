@@ -136,6 +136,7 @@ func TestScanContinuesAfterPullFailureWithoutChangingMonitorOnlyContainer(t *tes
 	var checked []string
 	var pulls int
 
+	var log *bytes.Buffer
 	app, log := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
 		route := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/v1.56")
 		switch route {
@@ -149,6 +150,9 @@ func TestScanContinuesAfterPullFailureWithoutChangingMonitorOnlyContainer(t *tes
 			fmt.Fprint(w, `{"Os":"linux","Architecture":"amd64"}`)
 		case "POST /images/create":
 			pulls++
+			if !strings.Contains(log.String(), `"msg":"starting update"`) {
+				t.Error("update start was not logged before requesting the image pull")
+			}
 			if q := req.URL.Query(); q.Get("fromImage") != "registry.test/web" || q.Get("tag") != newDigest {
 				t.Errorf("unexpected pull target: %v", q)
 			}
@@ -550,9 +554,13 @@ func TestScanContinuesWhenContainerInventoryChanges(t *testing.T) {
 	inaccessible := runningService("inaccessible", nil)
 	worker := runningService("worker", nil)
 	var checks int
+	var log *bytes.Buffer
 	app, log := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
 		switch route := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/v1.56"); route {
 		case "GET /containers/json":
+			if !strings.Contains(log.String(), `"msg":"scan started"`) {
+				t.Error("scan start was not logged before requesting the container list")
+			}
 			writeContainerList(t, w, removed, inaccessible, worker)
 		case "GET /containers/removed/json":
 			http.Error(w, `{"message":"No such container"}`, http.StatusNotFound)

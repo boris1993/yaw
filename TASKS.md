@@ -54,6 +54,7 @@
 | FAILURE-03 | 创建、验卷、停止、删除、改名或启动失败 | 在相应阶段停止该目标的变更，不误删卷、镜像或回滚 | Verified | 模拟，TestReplaceWithVerifiedDataVolume 的各阶段请求序列 |
 | FAILURE-04 | 重建或启动失败后仍有目标 | 记录阶段和可用标识，继续本轮，不自动回滚 | Implemented | 缺各失败阶段的整轮日志和下一个目标断言 |
 | FAILURE-05 | 清单中的目标消失或检查失败 | 跳过消失项，报告其他检查失败，不中断后续目标 | Verified | 模拟，TestScanContinuesWhenContainerInventoryChanges |
+| LOG-01 | 开始扫描或拉取待更新镜像 | 在请求容器清单前记录扫描开始，在请求拉取前记录更新开始 | Verified | 模拟，TestScanContinuesWhenContainerInventoryChanges、TestScanContinuesAfterPullFailureWithoutChangingMonitorOnlyContainer |
 
 ## 扫描互斥与自更新
 
