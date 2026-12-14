@@ -11,7 +11,7 @@ case "$(cat /tmp/scenario)" in
     cd /var/lib/yaw
     cp /tmp/candidate-id .ready
     mv .ready "ready-$YAW_HANDOFF_TOKEN"
-    until [ -s handoff.json ]; do sleep 0.1; done
+    until grep -Fq '"Phase":"Granted"' handoff.json; do sleep 0.1; done
     grep -Fq "\"Token\":\"$YAW_HANDOFF_TOKEN\"" handoff.json
     grep -Fq "\"To\":\"$(cat /tmp/candidate-id)\"" handoff.json
     exit 42 ;;

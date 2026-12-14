@@ -127,7 +127,7 @@ for scenario in crash success timeout exit-after-grant; do
   endpoint=$(docker port yaw-web 8080/tcp)
   publish_local yaw-e2e:base "$updater"
   policy=unless-stopped
-  if [[ "$scenario" == exit-after-grant || "$scenario" == crash ]]; then policy=no; fi
+  if [[ "$scenario" == crash ]]; then policy=no; fi
   old=$(docker create "${common[@]}" --name yaw -e YAW_CONTAINER=yaw --restart "$policy" --label "$enable" \
     "$updater" --label-enable --observation-window=1s)
   # The old container keeps its image ID while both registry tags move.
@@ -148,8 +148,7 @@ for scenario in crash success timeout exit-after-grant; do
       await 90 scan_finished "$old" 1
       logged "$old" "deadline exceeded" || fail "missing readiness timeout"
       [[ $(docker inspect -f '{{.Id}}' yaw) == "$old" ]] || fail "old updater lost its name"
-      [[ $(docker inspect -f '{{.State.Running}} {{.HostConfig.RestartPolicy.Name}}' "$candidate") == "false no" ]] ||
-        fail "failed candidate can restart"
+      if docker container inspect "$candidate" >/dev/null 2>&1; then fail "failed candidate remained"; fi
       updated_web "$old" || fail "old updater did not finish business update" ;;
     success|exit-after-grant)
       docker exec "$candidate" sh -c 'printf %s "$1" >/tmp/candidate-id; echo "$2" >/tmp/mode; mv /tmp/mode /tmp/scenario' sh "$candidate" "$scenario"
@@ -162,16 +161,14 @@ for scenario in crash success timeout exit-after-grant; do
         if docker container inspect "$old" >/dev/null 2>&1; then fail "old updater remained"; fi
       else
         check_exit "$candidate" 42
-        check_exit "$old" 0
         one_shot 1
-        [[ $(docker inspect -f '{{.Id}}' yaw-web) == "$web" ]] || fail "web changed before grant expired"
-        # Inspect only the expiration instant, never print the grant or token.
-        until_at=$(docker run --rm "${labels[@]}" -v "yaw-state:$state:ro" busybox:1.37 \
-          sed -n 's/.*"Until":"\([^"]*\)".*/\1/p' "$state/handoff.json")
-        remaining=$(( $(date -d "$until_at" +%s) - $(date +%s) + 1 ))
-        (( remaining > 0 && remaining <= 62 )) || fail "unexpected grant deadline"
-        sleep "$remaining"
-        one_shot 0
+        [[ $(docker inspect -f '{{.Id}}' yaw-web) == "$web" ]] || fail "premature update"
+        await 90 scan_finished "$old" 0
+        logged "$old" "resuming scan after interrupted self-update" || fail "no automatic recovery"
+        [[ $(docker inspect -f '{{.Id}} {{.State.Running}} {{.HostConfig.RestartPolicy.Name}}' yaw) == "$old true unless-stopped" ]] ||
+          fail "old updater did not retain its identity and policy"
+        if docker container inspect "$candidate" >/dev/null 2>&1; then fail "expired candidate remained"; fi
+        updated_web "$old" || fail "old updater did not resume the original business scan"
       fi ;;
   esac
   [[ $(docker inspect -f '{{.Id}}' yaw-web) != "$web" ]] || fail "web was not replaced"
