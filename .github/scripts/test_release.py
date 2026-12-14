@@ -48,6 +48,33 @@ class NotesTest(unittest.TestCase):
 
     @patch.dict(os.environ, GITHUB_TOKEN="test")
     @patch("notes.subprocess.run")
+    def test_markdown_formatting(self, run):
+        for text in ("\ufeff" + BILINGUAL, "```markdown\n" + BILINGUAL + "\n```",
+                     BILINGUAL.replace("English", "English  ").replace("\n", "\r\n")):
+            with self.subTest(text=text):
+                run.return_value = subprocess.CompletedProcess([], 0, text)
+                self.assertEqual(notes.generate({}), (BILINGUAL, ""))
+
+    @patch.dict(os.environ, GITHUB_TOKEN="test")
+    @patch("notes.subprocess.run")
+    def test_diagnostics(self, run):
+        for text, reason in [
+            ("", "empty"),
+            ("## English\nOnly English.", "headings"),
+            (BILINGUAL.replace("Improved updates.", "### Features"), "English body"),
+            (BILINGUAL.replace("改进更新流程。", "### 功能"), "Chinese body"),
+            (BILINGUAL + " https://example.org/private", "link"),
+            (BILINGUAL + "x" * 30000, "length"),
+        ]:
+            with self.subTest(reason=reason):
+                run.return_value = subprocess.CompletedProcess([], 0, text)
+                body, warning = notes.generate({})
+                self.assertEqual(body, "")
+                self.assertIn(reason, warning)
+                self.assertNotIn("private", warning)
+
+    @patch.dict(os.environ, GITHUB_TOKEN="test")
+    @patch("notes.subprocess.run")
     def test_copilot(self, run):
         run.return_value = subprocess.CompletedProcess([], 0, BILINGUAL)
         self.assertEqual(notes.generate({}), (BILINGUAL, ""))

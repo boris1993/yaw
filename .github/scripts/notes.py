@@ -61,15 +61,32 @@ def evidence(commit, previous):
     }
 
 
-def valid(text):
-    if len(text) > 30000 or re.findall(r"^## (.*)$", text, re.M) != ["English", "简体中文"]:
-        return False
+def parse_notes(output):
+    """Normalize presentation only. Never copy model output into workflow diagnostics."""
+    text = output.strip().lstrip("\ufeff").strip().replace("\r\n", "\n")
+    wrapper = re.fullmatch(r"(```|~~~)(?:markdown|md)?[ \t]*\n(.*)\n\1", text, re.I | re.S)
+    if wrapper:
+        text = wrapper[2].strip()
+    if not text:
+        return "", "Copilot returned empty output."
+    if len(text) > 30000:
+        return "", "Copilot notes exceeded the length limit (30000 characters)."
+    if re.search(r"https?://|<!--|<[^>]+>|\]\(|!\[|\x00", text, re.I):
+        return "", "Copilot notes contain a link, HTML, image or invalid character."
+
+    text = re.sub(r"^##[ \t]+(English|简体中文)[ \t]*$", r"## \1", text, flags=re.M)
+    if not text.startswith("## English\n") or re.findall(r"^## (.*)$", text, re.M) != [
+        "English", "简体中文"
+    ]:
+        return "", "Copilot notes require exactly two headings, English then 简体中文."
     english, _, chinese = text.partition("\n## 简体中文\n")
-    return (text.startswith("## English\n") and
-            not re.search(r"[\u4e00-\u9fff]", english) and
-            bool(re.search(r"^[^#\n]*[A-Za-z]{2,} +[A-Za-z]{2,}", english, re.M)) and
-            bool(re.search(r"^[^#\n]*[\u4e00-\u9fff]{2}", chinese, re.M)) and
-            not re.search(r"https?://|<!--|<[^>]+>|\]\(|!\[|\x00", text))
+    if re.search(r"[\u4e00-\u9fff]", english) or not re.search(
+        r"^[^#\n]*[A-Za-z]{2,} +[A-Za-z]{2,}", english, re.M
+    ):
+        return "", "Copilot notes have a missing or invalid English body."
+    if not re.search(r"^[^#\n]*[\u4e00-\u9fff]{2}", chinese, re.M):
+        return "", "Copilot notes have a missing or invalid Chinese body."
+    return text, ""
 
 
 def generate(data):
@@ -90,12 +107,9 @@ def generate(data):
                 stdin=subprocess.DEVNULL, capture_output=True, timeout=180,
                 encoding="utf-8", errors="replace",
             )
-        text = result.stdout.strip()
         if result.returncode:
             return "", "Copilot request failed. Check authentication and AI credits."
-        if valid(text):
-            return text, ""
-        return "", "Copilot returned empty or invalid bilingual notes."
+        return parse_notes(result.stdout)
     except subprocess.TimeoutExpired:
         return "", "Copilot timed out."
     except OSError:
@@ -109,6 +123,7 @@ def main():
         raise SystemExit("Tag changed after the build")
     previous = previous_tag(commit)
     data = evidence(commit, previous)
+    data.update(version=tag, previous_version=previous)
     text, reason = generate(data)
     if reason:
         summary = data["commits"] or "No commit subjects available."

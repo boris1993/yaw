@@ -1,14 +1,23 @@
 Write release notes for people who run Yaw with Docker. Return only Markdown.
-Start with exactly "## English", then "## 简体中文". Give each section a short
-overview followed by the relevant level-three headings below. Match facts,
-caveats and ordering across both languages. Omit empty headings.
+Do not wrap the response in a code fence or add a preamble. Use exactly two
+level-two headings, each on its own line, in this order:
 
-### ⚠️ Breaking Changes / ⚠️ 不兼容变更
-### ✨ New Features / ✨ 新功能
-### 🚀 Improvements / 🚀 功能改进
-### 🐛 Bug Fixes / 🐛 问题修复
-### 🔒 Security / 🔒 安全更新
-### 📦 Upgrade Instructions / 📦 升级说明
+## English
+
+Write an English overview and relevant sections here, entirely in English.
+
+## 简体中文
+
+用简体中文写概述和相关章节。
+
+Replace the instructions under each heading with actual prose. Match facts,
+caveats and order. If previous_version is null, introduce this initial release
+without implying that users are upgrading from an earlier version.
+
+Optional level-three headings, in corresponding order:
+* English: ⚠️ Breaking Changes, ✨ New Features, 🚀 Improvements, 🐛 Bug Fixes,
+  🔒 Security, 📦 Upgrade Instructions
+* 简体中文: ⚠️ 不兼容变更、✨ 新功能、🚀 功能改进、🐛 问题修复、🔒 安全更新、📦 升级说明
 
 Use only the corresponding language in each heading. Explain what changes
 for users, how to use it and any required migration. Group related work.
