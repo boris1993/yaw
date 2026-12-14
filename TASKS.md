@@ -30,6 +30,7 @@
 | IMAGE-05 | 只有其他平台变更 | 不拉取、不重建 | Implemented | 模拟，TestProcessChecksImageBeforeMutatingDocker，缺变更其他平台的仓库实测 |
 | IMAGE-06 | 仓库只发布其他 tag | 当前目标保持不变 | Implemented | 需内存仓库多 tag 扫描测试 |
 | IMAGE-07 | 更换镜像解析实现 | 扫描通过 imageRegistry 调用匿名解析器，可替换认证实现，不依赖私有凭据 | Verified | 接口及模拟，registry.go、TestScanOnlyQueriesRegistryForSelectedContainers |
+| IMAGE-08 | 通过 Engine 发现 Docker Hub 镜像站 | 每轮读取一次，按序检查运行平台，全部失败后回源，更新按原仓库和已确认的摘要拉取 | Verified | 模拟 Engine、本地 OCI、隔离 Docker Engine 29.1.3，见[验收记录](docs/plans/registry-mirrors.md#验收记录) |
 
 ## 重建、健康与故障
 
