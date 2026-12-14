@@ -51,6 +51,31 @@ func TestScanProcessHelper(t *testing.T) {
 		}
 	})
 	app.state = state
+	if phase, ok := strings.CutPrefix(os.Getenv("YAW_TEST_MODE"), "crash-"); ok {
+		lock, err := app.lockState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlockState(lock)
+		h := transfer{From: "yaw", Name: "/yaw", Token: nonce()}
+		if err := app.transition(&h, preparing); err != nil {
+			t.Fatal(err)
+		}
+		if phase != "Preparing" {
+			h.To = "candidate"
+			h.Until = time.Now().Add(time.Minute)
+			if err := app.transition(&h, granted); err != nil {
+				t.Fatal(err)
+			}
+			if phase == "Claimed" {
+				if err := app.transition(&h, claimed); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		wait(string(h.Phase))
+		os.Exit(3)
+	}
 	app.cfg = settings{once: once, interval: time.Millisecond}
 	app.log = slog.New(slog.NewJSONHandler(scheduleBarrier{wait}, nil))
 	err := app.run(ctx)
@@ -175,6 +200,54 @@ func TestScanProcessesShareLock(t *testing.T) {
 			next.expect(t, "scanning")
 			next.resume()
 			next.exit(t, 0)
+		})
+	}
+}
+
+func TestRecoveryAfterOwnerProcessKilled(t *testing.T) {
+	for _, phase := range []handoffPhase{preparing, granted, claimed} {
+		t.Run(string(phase), func(t *testing.T) {
+			e := newHandoffEngine(t)
+			worker := startScanProcess(t, e.app.state, "crash-"+string(phase))
+			worker.expect(t, string(phase))
+			if err := e.app.scan(t.Context()); !errors.Is(err, errBusy) {
+				t.Fatalf("lock not held: %v", err)
+			}
+			if err := worker.cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			worker.exit(t, -1)
+			h, err := e.app.loadTransfer()
+			if err != nil || h.Phase != phase {
+				t.Fatalf("lost %s after crash: %v", phase, err)
+			}
+			if phase == granted {
+				if err := e.app.scan(t.Context()); !errors.Is(err, errWaiting) || e.scans != 0 {
+					t.Fatalf("old updater did not respect grant: %v", err)
+				}
+			}
+			if phase != preparing {
+				c := updaterService(h.To)
+				c.Config.Labels[handoffLabel] = h.Token
+				c.Name = "/yaw-stage-recovery"
+				e.containers[c.ID] = c
+				e.app.self = h.To
+				t.Setenv(handoffEnv, h.Token)
+				if err := e.app.awaitHandoff(t.Context(), h.Token); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := e.app.scan(t.Context()); err != nil || e.scans != 1 {
+				t.Fatalf("restart did not resume: %v", err)
+			}
+			final, err := e.app.loadTransfer()
+			want := completed
+			if phase == preparing {
+				want = revoked
+			}
+			if err != nil || final.Phase != want {
+				t.Fatalf("recovered %s, want %s: %v", final.Phase, want, err)
+			}
 		})
 	}
 }
