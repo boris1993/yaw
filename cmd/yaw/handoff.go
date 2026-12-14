@@ -56,11 +56,22 @@ func (u *updater) writeState(name string, raw []byte) error {
 	}
 	defer os.Remove(temp.Name())
 	_, writeErr := temp.Write(raw)
+	if writeErr == nil {
+		writeErr = temp.Sync()
+	}
 	closeErr := temp.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), u.statePath(name))
+	if err := os.Rename(temp.Name(), u.statePath(name)); err != nil {
+		return err
+	}
+	dir, err := os.Open(u.state)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 func (u *updater) readGrant() (handoff, error) {
