@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"log/slog"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,5 +54,42 @@ func TestUnreadableTransferStopsRecovery(t *testing.T) {
 	h := transfer{Token: nonce(), From: "old", Name: "yaw"}
 	if u.transition(&h, preparing) == nil || h.Phase != "" {
 		t.Fatal("failed write advanced state")
+	}
+}
+
+func TestHandoffLogsExcludeToken(t *testing.T) {
+	var logs bytes.Buffer
+	e := newHandoffEngine(t)
+	e.app.log = slog.New(slog.NewJSONHandler(&logs, nil))
+	h := e.grant(t)
+	e.app.self = h.To
+	t.Setenv(handoffEnv, h.Token)
+	if err := e.app.scan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), h.Token) {
+		t.Fatal("handoff token exposed in logs")
+	}
+	var phases []handoffPhase
+	decoder := json.NewDecoder(&logs)
+	for decoder.More() {
+		var event struct {
+			Phase     handoffPhase `json:"phase"`
+			Previous  string       `json:"previous_container"`
+			Candidate string       `json:"candidate_id"`
+		}
+		if err := decoder.Decode(&event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Phase == "" {
+			continue
+		}
+		if event.Previous != h.From || (event.Phase != preparing && event.Candidate != h.To) {
+			t.Fatal("missing updater identity")
+		}
+		phases = append(phases, event.Phase)
+	}
+	if !slices.Equal(phases, []handoffPhase{preparing, granted, claimed, completed}) {
+		t.Fatalf("unexpected handoff log sequence %v", phases)
 	}
 }
