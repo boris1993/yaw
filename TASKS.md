@@ -66,28 +66,28 @@
 | LOCK-04 | 持锁进程正常退出 | 新进程取得锁，不永久阻塞 | Verified | 进程，TestScanProcessesShareLock 的正常释放和重新获取 |
 | LOCK-05 | 持锁进程被强制终止 | 后续进程可扫描，不依赖清理回调 | Verified | 进程，TestScanProcessesShareLock 的 kernel releases lock on crash |
 | HANDOFF-01 | 候选无法启动 | 旧实例先检查自身再继续业务，候选不接管 | Verified | 模拟，TestScanContinuesWhenSelfUpdateCannotStart |
-| HANDOFF-02 | 候选运行但始终不就绪 | 超时后停用候选，旧实例继续本轮，不授权 | Verified | 模拟，TestScanContinuesAfterCandidateReadinessTimeout；[隔离实测][e2e] 的 timeout |
-| HANDOFF-03 | 授权后候选在接管前退出 | 授权到期后其他实例可扫描，过期候选不得接管 | Verified | 模拟，TestExpiredHandoffDoesNotBlockAnotherUpdater；[隔离实测][e2e] 的 exit-after-grant |
-| HANDOFF-04 | 授权期间启动单次任务 | 不抢占、不清退旧实例，合法候选可接管 | Verified | 模拟，TestHandoffReservesTheNextScanForTheNewInstance |
+| HANDOFF-02 | 候选运行但始终不就绪 | 超时后停用候选，旧实例继续本轮，不授权 | Verified | 模拟，TestScanContinuesAfterCandidateReadinessTimeout；[新版隔离实测](docs/plans/self-update-recovery.md#验收记录) 的 timeout |
+| HANDOFF-03 | 授权后候选在接管前退出 | 授权到期后旧版自动恢复，旧版已停止时其他实例可扫描，过期候选不得接管 | Verified | 模拟，TestExpiredHandoffDoesNotBlockAnotherUpdater；[新版隔离实测](docs/plans/self-update-recovery.md#验收记录) 的 exit-after-grant |
+| HANDOFF-04 | 授权期间启动单次任务 | 不抢占、不清退旧实例，合法候选可接管 | Verified | 模拟，TestSelfUpdateTransfersScanOwnership |
 | HANDOFF-05 | 失败候选再次启动 | 没有有效授权不得开始业务扫描 | Verified | 模拟，TestCandidateStartupRequiresValidHandoff 的过期授权重启及无授权等待 |
 | HANDOFF-06 | 候选就绪且接管成功 | 就绪前旧版存活，接管后新版独占扫描，旧版退场 | Verified | 模拟，TestSelfUpdateTransfersScanOwnership；OrbStack，归档 |
 | HANDOFF-07 | 常驻自身被禁用、未入选或只监控 | 遵守筛选规则，不触发自更新 | Implemented | 缺各模式下自身操作断言 |
 | HANDOFF-08 | 单次模式遇到更新器 | 仅处理业务目标，不更新自己或其他更新器 | Implemented | FILTER-01 覆盖其他实例，缺自身入选场景 |
-| HANDOFF-09 | 成功和失败交接期间并发单次扫描 | 单次返回 1，不能成为第二执行者 | Verified | [隔离 Docker][e2e]，success、timeout、exit-after-grant 的锁忙退出码及扫描日志 |
+| HANDOFF-09 | 成功和失败交接期间并发单次扫描 | 单次返回 1，不能成为第二执行者 | Verified | [新版隔离实测](docs/plans/self-update-recovery.md#验收记录)，success、timeout、exit-after-grant 的锁忙退出码及扫描日志 |
 | LOCK-06 | 容器共享真实命名卷，持锁进程退出 | 竞争者受阻，退出后可恢复，数据不变 | Verified | [隔离 Docker][e2e]，crash 的退出码 1、137、0 及原端口、原卷和 HTTP 数据 |
-| HANDOFF-10 | 真实候选迟到或授权后退出 | 旧版在授权前继续，授权后到期可恢复，不重复更新 | Verified | [隔离 Docker][e2e]，timeout 和 exit-after-grant，验证实际更新者及原业务 ID |
-| HANDOFF-11 | 显式状态与合法转换 | 拒绝非法转换 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-12 | 可靠持久化 | 原子写入并同步，损坏时拒绝变更 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-13 | 准备候选 | 创建前记录意图，按标签找回候选 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-14 | 旧实例授权 | 保留原名及策略，放锁等待 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-15 | 候选接管 | 持锁复核并提交唯一接管点 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-16 | 超时撤销 | 旧实例恢复业务扫描，迟到候选无权接管 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-17 | 幂等收尾 | 重试不误动第三方容器 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-18 | 中断恢复 | 重启后依据记录和 Docker 状态继续 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-19 | 交接日志 | 记录阶段及身份，隐藏令牌 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-20 | 故障注入 | 进程中断、竞争与连续交接 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-21 | 隔离 Docker 验收 | 授权后退出由旧实例自动恢复 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
-| HANDOFF-22 | 规格与归档 | 记录结果与剩余限制 | Pending | [执行计划](docs/plans/self-update-recovery.md) |
+| HANDOFF-10 | 真实候选迟到或授权后退出 | 旧版在授权前继续，授权后到期可恢复，不重复更新 | Verified | [新版隔离实测](docs/plans/self-update-recovery.md#验收记录)，timeout 和 exit-after-grant，验证实际更新者及原业务 ID |
+| HANDOFF-11 | 显式状态与合法转换 | 拒绝非法转换 | Verified | TestDurableTransferDecisions |
+| HANDOFF-12 | 可靠持久化 | 原子写入并同步，损坏时拒绝变更 | Verified | TestUnreadableTransferStopsRecovery、TestDurableTransferDecisions |
+| HANDOFF-13 | 准备候选 | 创建前记录意图，按标签找回候选 | Verified | TestInterruptedPreparationFindsOnlyMatchingCandidate |
+| HANDOFF-14 | 旧实例授权 | 保留原名及策略，放锁等待 | Verified | TestSelfUpdateTransfersScanOwnership |
+| HANDOFF-15 | 候选接管 | 持锁复核并提交唯一接管点 | Verified | TestClaimIsIrreversibleAcrossRestarts |
+| HANDOFF-16 | 超时撤销 | 旧实例恢复业务扫描，迟到候选无权接管 | Verified | TestExpiredHandoffDoesNotBlockAnotherUpdater、TestExpiredGrantWithoutRunningOwner |
+| HANDOFF-17 | 幂等收尾 | 重试不误动第三方容器 | Verified | TestUnverifiedPreviousOwnerCannotBeRemoved、TestSelfUpdateTransfersScanOwnership |
+| HANDOFF-18 | 中断恢复 | 重启后依据记录和 Docker 状态继续 | Verified | TestRecoveryAfterOwnerProcessKilled、TestRevokedOwnerRestartsBeforeBusinessScan |
+| HANDOFF-19 | 交接日志 | 记录阶段及身份，隐藏令牌 | Verified | TestHandoffLogsExcludeToken |
+| HANDOFF-20 | 故障注入 | 进程中断、竞争与连续交接 | Verified | TestRecoveryAfterOwnerProcessKilled、TestSelfUpdateTransfersScanOwnership |
+| HANDOFF-21 | 隔离 Docker 验收 | 授权后退出由旧实例自动恢复 | Verified | [隔离 Docker 实测](docs/plans/self-update-recovery.md#验收记录) |
+| HANDOFF-22 | 规格与归档 | 记录结果与剩余限制 | Verified | [执行计划及验收记录](docs/plans/self-update-recovery.md) |
 
 ## 工程交付
 

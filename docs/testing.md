@@ -20,9 +20,9 @@ YAW_DOCKER_TEST_CONTEXT=orbstack make verify
 
 ## 隔离端到端验收
 
-在 GitHub Actions 中手动运行 E2E 工作流，使用全新的 GitHub 托管 Linux Runner。在可销毁的独占 Linux 主机上也可显式执行 `YAW_E2E_ISOLATED=1 make test-e2e`。要求默认本地 Docker socket、空容器及卷列表，以及 Bash、Git、jq、curl 和 GNU date。每次使用新环境，执行后销毁主机。使用回环地址上的临时仓库和固定名状态卷，禁止复用已有同名卷。正式 Docker Hub 无需登录。故障镜像只供测试，不能发布。
+在 GitHub Actions 中手动运行 E2E 工作流，使用全新的 GitHub 托管 Linux Runner。在可销毁的独占 Linux 主机上也可显式执行 `YAW_E2E_ISOLATED=1 make test-e2e`。要求默认本地 Docker socket、空容器及卷列表，以及 Bash、Git、jq、curl 和 GNU date。每次使用新环境，执行后销毁主机。使用回环地址上的临时仓库和固定名状态卷，禁止复用已有同名卷。正式 Docker Hub 无需登录。故障镜像只供测试，不能发布。用 TestRecoveryAfterOwnerProcessKilled 验证准备、授权和提交接管三个阶段的进程终止，结合模拟 Engine 核对恢复后的扫描者。
 
-测试按场景创建专用 HTTP 服务，在旧实例启动前移动本地同名 tag。候选镜像中的临时入口等待测试驱动发令，成功路径执行原 Yaw 二进制，超时路径不发布就绪，授权后退出路径发布就绪并在核对授权后退出。崩溃路径在持锁时强制结束旧进程。脚本不改变产品超时和协议，逐例清理本次创建的容器与卷。
+测试按场景创建专用 HTTP 服务，在旧实例启动前移动本地同名 tag。候选镜像中的临时入口等待测试驱动发令，成功路径执行原 Yaw 二进制，超时路径不发布就绪，授权后退出路径发布就绪并在核对 Granted 后退出。此时单次任务须返回 1，旧实例在一分钟授权到期后自动恢复，保留原名、ID 和重启策略，独立完成业务更新。崩溃路径在持锁时强制结束旧进程。脚本不改变产品超时和协议，逐例清理本次创建的容器与卷。
 
 对照 LOCK 和 HANDOFF 编号检查扫描执行者、单次退出码、超时、授权到期后的恢复及业务数据。记录提交、Engine 版本、平台、命令、结果及未验证场景。不要上传完整 inspect、状态文件、交接令牌或认证信息。
 
