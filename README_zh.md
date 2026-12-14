@@ -5,7 +5,7 @@
     自动更新 Docker 容器镜像<br>
     <br>
 
-[![构建](https://github.com/boris1993/yaw/actions/workflows/release.yml/badge.svg)](https://github.com/boris1993/yaw/actions/workflows/release.yml)
+[![构建](https://github.com/boris1993/yaw/actions/workflows/build.yml/badge.svg)](https://github.com/boris1993/yaw/actions/workflows/build.yml)
 [![测试覆盖率](https://codecov.io/gh/boris1993/yaw/branch/master/graph/badge.svg)](https://codecov.io/gh/boris1993/yaw)
 [![最新版本](https://img.shields.io/github/tag/boris1993/yaw.svg)](https://github.com/boris1993/yaw/tags)
 [![MIT 许可证](https://img.shields.io/github/license/boris1993/yaw.svg)](LICENSE.txt)

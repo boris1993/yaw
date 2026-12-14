@@ -5,7 +5,7 @@
     A process for automating Docker container image updates<br>
     <br>
 
-[![release](https://github.com/boris1993/yaw/actions/workflows/release.yml/badge.svg)](https://github.com/boris1993/yaw/actions/workflows/release.yml)
+[![build](https://github.com/boris1993/yaw/actions/workflows/build.yml/badge.svg)](https://github.com/boris1993/yaw/actions/workflows/build.yml)
 [![codecov](https://codecov.io/gh/boris1993/yaw/branch/master/graph/badge.svg)](https://codecov.io/gh/boris1993/yaw)
 [![latest version](https://img.shields.io/github/tag/boris1993/yaw.svg)](https://github.com/boris1993/yaw/tags)
 [![MIT License](https://img.shields.io/github/license/boris1993/yaw.svg)](LICENSE.txt)

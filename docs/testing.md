@@ -40,9 +40,9 @@ PR 的验证任务仅使用只读权限。在同仓库的 Dependabot PR 上，�
 
 ## 双仓库构建和版本发布
 
-在根目录运行 `actionlint .github/workflows/{build,release,reusable-build}.yml`，检查两个入口和共享构建工作流。
+在根目录运行 `actionlint .github/workflows/build.yml`，检查构建工作流。
 
 - master 的代码或构建配置变更触发 build，纯文档变更不触发。手动构建仅允许 master。核对 Codecov 和两个仓库的 `dev`、七位短 SHA。PR 仍只运行原有检查。
-- 新建无前导零的三段数字版本标签触发 release。核对版本号、`latest`、短 SHA，确认 `dev` 未被版本任务修改。两个入口共用测试、覆盖率和构建步骤。推送失败时检查两个仓库，可能已有部分标签写入。
+- 新建无前导零的三段数字版本标签触发 build。核对版本号、`latest`、短 SHA，确认 `dev` 未被版本任务修改。分支和标签共用测试、覆盖率和构建步骤。推送失败时检查两个仓库，可能已有部分标签写入。
 - 对每个标签分别运行 `docker buildx imagetools inspect boris1993/yaw:<tag>` 和 `docker buildx imagetools inspect ghcr.io/boris1993/yaw:<tag>`，核对清单摘要及 linux/amd64、linux/arm64。加 `--format '{{json .Image}}'` 核对 OCI 来源与提交。首次发布检查 GHCR Package 可见性和匿名拉取。已有同名 Package 需允许本仓库写入。
 - 重跑旧版本时，核对版本号和短 SHA 标签。若仓库已有更高版本标签，确认两个仓库的 `latest` 均未被覆盖。
