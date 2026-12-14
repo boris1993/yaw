@@ -90,3 +90,9 @@ Set these on the Yaw container with `docker run --env` or Compose's `environment
 ## License
 
 Yaw is licensed under the [MIT License](LICENSE.txt).
+
+## Donation
+
+If this helped you, would you
+
+<a href="https://www.buymeacoffee.com/boris1993" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" style="height: 60px !important;width: 217px !important;" ></a>

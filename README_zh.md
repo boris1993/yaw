@@ -90,3 +90,9 @@ volumes:
 ## 许可证
 
 YAW 采用 [MIT 许可证](LICENSE.txt)。
+
+## 捐助
+
+如果这个小工具帮到了你的话，可不可以
+
+<a href="https://www.buymeacoffee.com/boris1993" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" style="height: 60px !important;width: 217px !important;" ></a>
