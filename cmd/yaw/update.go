@@ -22,6 +22,8 @@ type updater struct {
 	log      *slog.Logger
 	self     string
 	state    string
+	// A restarted owner resumes business work once before retrying itself.
+	lastRevocation string
 }
 
 type targetImage struct {
@@ -29,9 +31,7 @@ type targetImage struct {
 	platform ocispec.Platform
 }
 
-var (
-	errBusy = errors.New("another scan owns the state volume lock")
-)
+var errBusy = errors.New("another scan owns the state volume lock")
 
 func (u *updater) run(ctx context.Context) error {
 	for {

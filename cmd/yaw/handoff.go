@@ -204,6 +204,7 @@ func (u *updater) revoke(h *transfer) error {
 		return fmt.Errorf("%w: %v", errUncertain, err)
 	}
 	u.cleanupCandidate(ctx, *h)
+	u.lastRevocation = h.Token
 	return nil
 }
 
@@ -391,7 +392,10 @@ func (u *updater) recoverTransfer(ctx context.Context) (skipSelf bool, err error
 					return true, nil
 				}
 			}
-			return !u.cleanupCandidate(deadline, h), nil
+			clean := u.cleanupCandidate(deadline, h)
+			resume := h.From == u.self && u.lastRevocation != h.Token
+			u.lastRevocation = h.Token
+			return resume || !clean, nil
 		}
 	}
 	return false, nil

@@ -380,3 +380,43 @@ func TestRejectUnrelatedCandidate(t *testing.T) {
 		t.Fatal("unverified candidate took over")
 	}
 }
+
+func TestRevokedOwnerRestartsBeforeBusinessScan(t *testing.T) {
+	e := newHandoffEngine(t)
+	h := e.grant(t)
+	if err := e.app.transition(&h, revoked); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate losing the old process immediately after the revocation commit.
+	skip, err := e.app.recoverTransfer(t.Context())
+	if err != nil || !skip {
+		t.Fatalf("restart would immediately self-update again: skip=%t, err=%v", skip, err)
+	}
+	if skip, err := e.app.recoverTransfer(t.Context()); err != nil || skip {
+		t.Fatal("revocation permanently disabled self-update")
+	}
+}
+
+func TestUnverifiedPreviousOwnerCannotBeRemoved(t *testing.T) {
+	e := newHandoffEngine(t)
+	h := e.grant(t)
+	e.app.self = h.To
+	t.Setenv(handoffEnv, h.Token)
+	// An operator replaced the old named container. Its ID is different.
+	delete(e.containers, h.From)
+	replacement := updaterService("third-party")
+	replacement.Name = h.Name
+	e.containers[replacement.ID] = replacement
+	e.fail = "rename"
+	if err := e.app.scan(t.Context()); !errors.Is(err, errWaiting) {
+		t.Fatalf("expected name conflict, got %v", err)
+	}
+	if !running(e.containers[replacement.ID]) || e.scans != 0 {
+		t.Fatal("touched unrelated container or scanned before cleanup")
+	}
+	for _, action := range e.actions {
+		if strings.Contains(action, replacement.ID) {
+			t.Fatal("mutated third-party container")
+		}
+	}
+}
