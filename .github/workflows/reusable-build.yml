@@ -39,22 +39,18 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+          fetch-depth: ${{ github.ref_type == 'tag' && github.run_attempt > 1 && '0' || '1' }}
 
       - name: Protect latest when rerunning an old release
         id: retry
         if: github.ref_type == 'tag' && github.run_attempt > 1
         run: |
-          python3 -B - <<'PYTHON' >> "$GITHUB_OUTPUT"
-          import os, sys
-          sys.path.insert(0, ".github/scripts")
-          from notes import git, newer_version
-          if newer_version(os.environ["GITHUB_REF_NAME"], git("tag").splitlines()):
-              print("older=true")
-          PYTHON
-
-      - name: Test release automation offline
-        run: python3 -B -m unittest discover -s .github/scripts
+          latest=$(git tag --sort=-version:refname |
+            awk 'length <= 128 && /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ {print}' |
+            sed -n '1p')
+          if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
+            echo "older=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Go
         uses: actions/setup-go@v7

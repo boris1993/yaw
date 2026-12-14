@@ -40,10 +40,9 @@ PR 的验证任务仅使用只读权限。在同仓库的 Dependabot PR 上，�
 
 ## 双仓库构建和版本发布
 
-在根目录运行 `python3 -B -m unittest discover -s .github/scripts -v`。用例在临时 Git 仓库验证首版、轻量和附注标签、第一父提交范围，用模拟调用验证双语说明、降级和草稿重试。无需 Copilot 或发布凭据。对三个工作流运行 `actionlint`。1.7.12 尚未识别 [GitHub 官方的 copilot-requests 权限](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli-in-actions)，遇到该诊断时核对权限只授予 notes，再单独检查其他诊断。
+在根目录运行 `actionlint .github/workflows/{build,release,reusable-build}.yml`，检查两个入口和共享构建工作流。
 
 - master 的代码或构建配置变更触发 build，纯文档变更不触发。手动构建仅允许 master。核对 Codecov 和两个仓库的 `dev`、七位短 SHA。PR 仍只运行原有检查。
 - 新建无前导零的三段数字版本标签触发 release。核对版本号、`latest`、短 SHA，确认 `dev` 未被版本任务修改。两个入口共用测试、覆盖率和构建步骤。推送失败时检查两个仓库，可能已有部分标签写入。
 - 对每个标签分别运行 `docker buildx imagetools inspect boris1993/yaw:<tag>` 和 `docker buildx imagetools inspect ghcr.io/boris1993/yaw:<tag>`，核对清单摘要及 linux/amd64、linux/arm64。加 `--format '{{json .Image}}'` 核对 OCI 来源与提交。首次发布检查 GHCR Package 可见性和匿名拉取。已有同名 Package 需允许本仓库写入。
-- 比对上一个第一父历史版本与当前版本，检查英文、简体中文、拉取命令和变更链接。首版链接指向该标签的提交历史。Copilot 使用个人仓库所有者的额度。检查生成内容是否有遗漏或错误，尤其是升级操作。输入按文件筛选、过滤敏感行并截断，不能替代提交前的保密检查。
-- 如果生成失败，在 Actions Summary 打开草稿。恢复额度后在该次运行中重新运行 notes 及其下游 publish，避免重推镜像。自动重试只发布正文校验、标题、作者和附件检查均通过的自动草稿。人工修改的草稿应手动完成发布。旧版本全量重跑仍会重建版本和 SHA 标签，检测到更高版本标签时跳过 `latest`。
+- 重跑旧版本时，核对版本号和短 SHA 标签。若仓库已有更高版本标签，确认两个仓库的 `latest` 均未被覆盖。

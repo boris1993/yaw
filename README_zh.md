@@ -7,7 +7,7 @@
 
 [![构建](https://github.com/boris1993/yaw/actions/workflows/release.yml/badge.svg)](https://github.com/boris1993/yaw/actions/workflows/release.yml)
 [![测试覆盖率](https://codecov.io/gh/boris1993/yaw/branch/master/graph/badge.svg)](https://codecov.io/gh/boris1993/yaw)
-[![最新版本](https://img.shields.io/github/tag/boris1993/yaw.svg)](https://github.com/boris1993/yaw/releases)
+[![最新版本](https://img.shields.io/github/tag/boris1993/yaw.svg)](https://github.com/boris1993/yaw/tags)
 [![MIT 许可证](https://img.shields.io/github/license/boris1993/yaw.svg)](LICENSE.txt)
 
 [![Docker Hub 拉取次数](https://img.shields.io/docker/pulls/boris1993/yaw.svg)](https://hub.docker.com/r/boris1993/yaw)

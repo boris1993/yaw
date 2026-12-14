@@ -100,7 +100,6 @@
 | CLI-12 | Dependabot 提交 PR | 仅在相同提交验证通过后允许自动合并 | Verified | [PR #8](https://github.com/boris1993/yaw/pull/8) 的[验证与自动合并任务](https://github.com/boris1993/yaw/actions/runs/48778131183) |
 | CLI-13 | 启用 master 必需检查 | 失败检查阻止合并，保留原有约束 | Verified | [master 规则](https://github.com/boris1993/yaw/settings/rules/29278623)已启用，[PR #9](https://github.com/boris1993/yaw/pull/9) 的 [yaw-verify 失败](https://github.com/boris1993/yaw/actions/runs/48781370564/job/149970387764)时标为 Required，不能直接合并 |
 | CLI-14 | master 和新版本双仓库发布 | 共享验证与 Codecov，两个仓库的平台和标签符合触发规则 | Implemented | [验收步骤](docs/testing.md#双仓库构建和版本发布)，待真实 Actions、Codecov 和双仓库清单 |
-| CLI-15 | Copilot 双语发行说明 | 第一父版本范围，失败告警并保存草稿，重试保留人工编辑 | Implemented | [离线测试及待验项](docs/plans/release-automation.md)，待真实 Copilot 和 Release 运行 |
 
 [check]: https://github.com/boris1993/yaw/actions/runs/48775892504/job/149951548451
 [e2e]: https://github.com/boris1993/yaw/actions/runs/48775025857/job/149948585459
