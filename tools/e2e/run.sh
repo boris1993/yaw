@@ -60,6 +60,10 @@ await() {
   done
 }
 logged() { docker logs "$1" 2>&1 | grep -F "$2" >/dev/null; }
+scan_finished() {
+  docker logs "$1" 2>&1 | jq -Rse --argjson failed "$2" '
+    any(split("\n")[] | fromjson?; .msg == "scan finished" and .failed == $failed)' >/dev/null
+}
 stopped() { [[ $(docker inspect -f '{{.State.Status}}' "$1") == exited ]]; }
 candidate_waiting() {
   candidate=$(docker ps -q --no-trunc --filter "label=$owner" --filter label=io.yaw.handoff)
@@ -84,7 +88,7 @@ one_shot() {
     logged "$id" "another scan owns" || fail "single scan did not report contention"
     if logged "$id" "scan started"; then fail "second scanner entered"; fi
   else
-    logged "$id" '"msg":"scan finished","failed":0' || fail "single scan failed"
+    scan_finished "$id" 0 || fail "single scan failed"
     updated_web "$id" || fail "recovery scan did not update the original service exactly once"
   fi
 }
@@ -141,7 +145,7 @@ for scenario in crash success timeout exit-after-grant; do
       one_shot 0 ;;
     timeout)
       # The wrapper stays unready until Yaw's real one-minute deadline.
-      await 90 logged "$old" '"msg":"scan finished","failed":1'
+      await 90 scan_finished "$old" 1
       logged "$old" "deadline exceeded" || fail "missing readiness timeout"
       [[ $(docker inspect -f '{{.Id}}' yaw) == "$old" ]] || fail "old updater lost its name"
       [[ $(docker inspect -f '{{.State.Running}} {{.HostConfig.RestartPolicy.Name}}' "$candidate") == "false no" ]] ||
@@ -150,7 +154,7 @@ for scenario in crash success timeout exit-after-grant; do
     success|exit-after-grant)
       docker exec "$candidate" sh -c 'printf %s "$1" >/tmp/candidate-id; echo "$2" >/tmp/mode; mv /tmp/mode /tmp/scenario' sh "$candidate" "$scenario"
       if [[ "$scenario" == success ]]; then
-        await 50 logged "$candidate" '"msg":"scan finished","failed":0'
+        await 50 scan_finished "$candidate" 0
         logged "$candidate" "self-update handoff accepted" || fail "no handoff"
         updated_web "$candidate" || fail "new updater did not update web"
         [[ $(docker inspect -f '{{.Id}} {{.HostConfig.RestartPolicy.Name}}' yaw) == "$candidate unless-stopped" ]] ||
