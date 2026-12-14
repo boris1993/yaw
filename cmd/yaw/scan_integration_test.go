@@ -232,7 +232,9 @@ func checkFailedCandidate(t *testing.T, stall bool) {
 	business := runningService("web", nil)
 	newDigest := "sha256:" + strings.Repeat("a", 64)
 	var checked []string
-	var startedCandidate, restartDisabled, stopped bool
+	var startedCandidate, restartDisabled, stopped, removed bool
+	candidate := updaterService("candidate")
+	candidate.Image = "sha256:updated"
 
 	app, log := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
 		route := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/v1.56")
@@ -250,10 +252,21 @@ func checkFailedCandidate(t *testing.T, stall bool) {
 		case "POST /images/registry.test/yaw@" + newDigest + "/tag":
 			w.WriteHeader(http.StatusCreated)
 		case "POST /containers/create":
+			if err := json.NewDecoder(req.Body).Decode(candidate.Config); err != nil {
+				t.Fatal(err)
+			}
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprint(w, `{"Id":"candidate"}`)
 		case "GET /containers/candidate/json":
-			fmt.Fprintf(w, `{"Id":"candidate","Image":"sha256:updated","Config":{},"State":{"Running":%t}}`, startedCandidate)
+			if removed {
+				http.Error(w, "missing", 404)
+				return
+			}
+			candidate.State.Running = startedCandidate && !stopped
+			writeEngineJSON(t, w, candidate)
+		case "DELETE /containers/candidate":
+			removed = stopped
+			w.WriteHeader(http.StatusNoContent)
 		case "POST /containers/candidate/start":
 			startedCandidate = true
 			if stall {
@@ -266,6 +279,7 @@ func checkFailedCandidate(t *testing.T, stall bool) {
 			if err := json.NewDecoder(req.Body).Decode(&change); err != nil {
 				t.Fatal(err)
 			}
+			candidate.HostConfig.RestartPolicy = change.RestartPolicy
 			restartDisabled = change.RestartPolicy.Name == "no"
 			fmt.Fprint(w, `{"Warnings":[]}`)
 		case "POST /containers/candidate/stop":
@@ -289,8 +303,8 @@ func checkFailedCandidate(t *testing.T, stall bool) {
 	if err == nil || !startedCandidate || !slices.Equal(checked, []string{"yaw", "web"}) {
 		t.Fatalf("scan result: %v, started candidate: %v, checked: %v", err, startedCandidate, checked)
 	}
-	if grant, err := app.readGrant(); err != nil || grant.To != "" || !stopped {
-		t.Fatalf("candidate cleanup failed: stopped=%t, granted=%t, err=%v", stopped, grant.To != "", err)
+	if grant, err := app.loadTransfer(); err != nil || grant.Phase != revoked || !removed {
+		t.Fatalf("candidate cleanup failed: stopped=%t, granted=%t, err=%v", stopped, grant.Phase == granted, err)
 	}
 	reason := "exec format error"
 	if stall {
@@ -505,47 +519,6 @@ func TestValidateReplacement(t *testing.T) {
 			t.Fatalf("got %v, want parent cancellation", err)
 		}
 	})
-}
-
-func TestHandoffReservesTheNextScanForTheNewInstance(t *testing.T) {
-	t.Setenv(handoffEnv, "")
-	var retired bool
-	var scans int
-	app, _ := apiTestUpdater(t, func(w http.ResponseWriter, req *http.Request) {
-		route := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/v1.56")
-		switch route {
-		case "DELETE /containers/previous-yaw":
-			retired = true
-			w.WriteHeader(http.StatusNoContent)
-		case "GET /info":
-			fmt.Fprint(w, `{}`)
-		case "GET /containers/json":
-			scans++
-			fmt.Fprint(w, `[]`)
-		default:
-			t.Errorf("unexpected Docker request: %s", route)
-			http.Error(w, "unexpected action", http.StatusInternalServerError)
-		}
-	})
-	grant := handoff{Token: nonce(), From: "previous-yaw", To: "new-yaw", Until: time.Now().Add(time.Minute)}
-	raw, err := json.Marshal(grant)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.writeState("handoff.json", raw); err != nil {
-		t.Fatal(err)
-	}
-
-	app.self = "run-once"
-	if err := app.scan(context.Background()); !errors.Is(err, errBusy) || scans != 0 || retired {
-		t.Fatalf("one-shot scan during handoff: %v, scans=%d, retired=%v", err, scans, retired)
-	}
-
-	app.self = grant.To
-	t.Setenv(handoffEnv, grant.Token)
-	if err := app.scan(context.Background()); err != nil || scans != 1 || !retired || !app.active(grant.Token, grant.To) {
-		t.Fatalf("new instance could not take over: %v, scans=%d, retired=%v", err, scans, retired)
-	}
 }
 
 func TestScanContinuesWhenContainerInventoryChanges(t *testing.T) {

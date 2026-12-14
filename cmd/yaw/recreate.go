@@ -48,7 +48,7 @@ func prepare(c container.InspectResponse, old image.InspectResponse, all []conta
 		}
 		labels := other.Config.Labels
 		token := labels[handoffLabel]
-		if token != "" && labels[updaterLabel] == "true" && other.Name == "/yaw-stage-"+token &&
+		if token != "" && labels[updaterLabel] == "true" && strings.HasPrefix(other.Name, "/yaw-stage-") &&
 			other.State != nil && !other.State.Running {
 			continue
 		}

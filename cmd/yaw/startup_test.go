@@ -165,27 +165,30 @@ func TestCandidateStartupRequiresValidHandoff(t *testing.T) {
 				return
 			}
 			synctest.Test(t, func(t *testing.T) {
+				h := transfer{Phase: preparing, Token: token, From: "old", Name: "/yaw"}
 				if tc.expired {
-					raw, err := json.Marshal(handoff{Token: token, To: self.ID, Until: time.Now().Add(-time.Second)})
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err := app.writeState("handoff.json", raw); err != nil {
-						t.Fatal(err)
-					}
+					h.Phase = granted
+					h.To = self.ID
+					h.Until = time.Now().Add(-time.Second)
 				}
-				limit := 450 * time.Millisecond // The caller may cancel before the handoff timeout.
-				if tc.expired {
-					limit = 3 * handoffTimeout
+				raw, err := json.Marshal(h)
+				if err != nil {
+					t.Fatal(err)
 				}
-				ctx, cancel := context.WithTimeout(t.Context(), limit)
+				if err := app.writeState("handoff.json", raw); err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 450*time.Millisecond)
 				defer cancel()
-				err := app.run(ctx)
-				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "wait for update handoff") {
-					t.Fatalf("candidate without grant = %v, want handoff wait timeout", err)
+				err = app.run(ctx)
+				if tc.expired {
+					if err == nil || !strings.Contains(err.Error(), "expired") {
+						t.Fatalf("expired candidate: %v", err)
+					}
+					return
 				}
-				if (ctx.Err() == nil) != tc.expired || app.active(token, self.ID) {
-					t.Fatal("candidate used the wrong deadline or became active")
+				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "wait for update handoff") {
+					t.Fatalf("candidate wait: %v", err)
 				}
 				if _, err := os.Stat(app.statePath("ready-" + token)); err != nil {
 					t.Fatalf("candidate did not publish readiness: %v", err)

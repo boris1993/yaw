@@ -30,8 +30,7 @@ type targetImage struct {
 }
 
 var (
-	errBusy      = errors.New("another scan owns the state volume lock")
-	errHandedOff = errors.New("scan handed off")
+	errBusy = errors.New("another scan owns the state volume lock")
 )
 
 func (u *updater) run(ctx context.Context) error {
@@ -59,21 +58,25 @@ func (u *updater) run(ctx context.Context) error {
 			return err
 		}
 	}
-	token := os.Getenv(handoffEnv)
+	waiting := os.Getenv(handoffEnv) != ""
 	for {
 		err := u.scan(ctx)
-		if token != "" && !u.active(token, u.self) && errors.Is(err, errBusy) {
+		if errors.Is(err, errRetired) {
+			// The new owner will stop us after disabling our restart policy.
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		if errors.Is(err, errWaiting) || errors.Is(err, errUncertain) || (waiting && errors.Is(err, errBusy)) {
+			if errors.Is(err, errUncertain) {
+				u.log.Error("handoff recovery pending", "error", err)
+			}
+			waiting = true
 			if err := delay(ctx, 200*time.Millisecond); err != nil {
 				return err
 			}
 			continue
 		}
-		if token != "" && !u.active(token, u.self) && err != nil {
-			return err
-		}
-		if errors.Is(err, errHandedOff) {
-			return nil
-		}
+		waiting = false
 		if u.cfg.once {
 			return err
 		}
@@ -97,7 +100,7 @@ func (u *updater) identify(ctx context.Context) error {
 		// The candidate can execute before the daemon publishes its running state.
 		matches, err := u.engine.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: filters})
 		if err != nil {
-			return fmt.Errorf("find self-update candidate: %w", err)
+			return errors.New("find self-update candidate failed")
 		}
 		if len(matches.Items) != 1 {
 			return errors.New("cannot identify a unique self-update candidate")
@@ -137,7 +140,8 @@ func (u *updater) scan(ctx context.Context) error {
 		return err
 	}
 	defer unlockState(lock)
-	if err := u.claimHandoff(ctx); err != nil {
+	skipSelf, err := u.recoverTransfer(ctx)
+	if err != nil {
 		return err
 	}
 	u.log.Info("scan started")
@@ -172,11 +176,11 @@ func (u *updater) scan(ctx context.Context) error {
 				return err
 			}
 			self := c.ID == u.self
-			if (pass == 0) != self {
+			if (pass == 0) != self || (self && skipSelf) {
 				continue
 			}
 			err := u.process(ctx, registry, c, containers)
-			if errors.Is(err, errHandedOff) {
+			if errors.Is(err, errWaiting) || errors.Is(err, errUncertain) {
 				return err
 			}
 			if err != nil {
